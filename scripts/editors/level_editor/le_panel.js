@@ -18,6 +18,7 @@ const LEPanel = (() => {
     let mode = "main";   // floor panel sub-view: main | file | control | ice | netrunner
     let sig = null;      // signature of what's currently drawn
     let lastSel = "";
+    const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
 
     // ---------- tiny DOM helpers ----------
     function el(tag, cls, text) {
@@ -80,13 +81,18 @@ const LEPanel = (() => {
         header.textContent = "TOOLS";
         for (const t of TOOLS) body.appendChild(btn(t.label, () => LEState.setTool(t.id), v.tool === t.id ? "active" : ""));
         const ins = el("div", "le-instructions");
-        ins.append(el("div", null, "RIGHT CLICK + DRAG TO PAN"), el("div", null, "SCROLL TO ZOOM"));
+        ins.append(
+            el("div", null, "DRAG TO PAN"),
+            el("div", null, "SCROLL TO ZOOM"),
+            el("div", null, "DOUBLE CLICK TO USE TOOL")
+        );
         body.appendChild(ins);
     }
 
     function viewConnection(conn) {
         header.textContent = "CONNECTION";
         const dv = input("number", conn.dv, { min: 0 });
+        dv.dataset.sfx = "element_dv_set"; // plays when the value is committed
         dv.addEventListener("input", () => LEState.setConnectionDv(conn.id, dv.value));
         field("Difficulty Value (DV)", dv);
         body.appendChild(btn("BACK", () => LEState.select(null), "le-btn--gap"));
@@ -96,14 +102,15 @@ const LEPanel = (() => {
         header.textContent = kind === "file" ? "ADD FILE" : "ADD CONTROL NODE";
         const name = input("text", "", { placeholder: kind === "file" ? "Enter file name" : "Enter control node name", maxLength: 40 });
         const dv = input("number", 0, { min: 0 });
+        dv.dataset.sfx = "element_dv_set";
         field(kind === "file" ? "File Name" : "Control Node Name", name);
         field("Difficulty Value (DV)", dv);
 
         const save = () => {
             const n = name.value.trim();
-            if (!n) { name.focus(); return; }
+            if (!n) { sfx("error"); name.focus(); return; }
             mode = "main"; // set first: the state's change notification redraws the panel
-            LEState.addContent(floor.id, { type: kind, name: n, dv: dv.value });
+            sfx(LEState.addContent(floor.id, { type: kind, name: n, dv: dv.value }) ? "room_element_add" : "error");
         };
         for (const i of [name, dv]) i.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
         body.append(btn("SAVE", save, "le-btn--gap"), btn("CANCEL", () => setMode("main")));
@@ -125,7 +132,7 @@ const LEPanel = (() => {
             row.append(text, svgIcon(ice.svg));
             row.addEventListener("click", () => {
                 mode = "main";
-                LEState.addContent(floor.id, { type: "ice", id: ice.id, name: ice.name });
+                sfx(LEState.addContent(floor.id, { type: "ice", id: ice.id, name: ice.name }) ? "room_element_add" : "error");
             });
             body.appendChild(row);
         }
@@ -167,7 +174,7 @@ const LEPanel = (() => {
         body.append(
             btn("SAVE", () => {
                 mode = "main";
-                LEState.addContent(floor.id, { type: "netrunner", char: { ...pending, name: name.value, team: team.value } });
+                sfx(LEState.addContent(floor.id, { type: "netrunner", char: { ...pending, name: name.value, team: team.value } }) ? "room_element_add" : "error");
             }, "le-btn--gap"),
             btn("CANCEL", () => setMode("main"))
         );
@@ -186,7 +193,7 @@ const LEPanel = (() => {
                 const c = item.char;
                 card.appendChild(el("div", "le-item__meta", `TEAM ${c.team} | HP ${c.chp}/${c.hp} | INT ${c.interface}`));
             }
-            card.appendChild(btn("REMOVE", () => LEState.removeContent(floor.id, item.uid), "le-btn--small"));
+            card.appendChild(btn("REMOVE", () => { LEState.removeContent(floor.id, item.uid); sfx("room_element_remove"); }, "le-btn--small"));
             body.appendChild(card);
         }
     }
@@ -204,7 +211,13 @@ const LEPanel = (() => {
             btn("ADD BLACK ICE", () => setMode("ice")),
             btn("ADD NETRUNNER", () => setMode("netrunner"))
         );
-        if (floor.type !== "entrance") body.appendChild(btn(floor.core ? "REMOVE CORE" : "ADD CORE", () => LEState.toggleCore(floor.id)));
+        if (floor.type !== "entrance") {
+            body.appendChild(btn(floor.core ? "REMOVE CORE" : "ADD CORE", () => {
+                const had = floor.core;
+                LEState.toggleCore(floor.id);
+                sfx(had ? "room_element_remove" : "room_element_add");
+            }));
+        }
         contentsList(floor);
     }
 

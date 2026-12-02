@@ -1,0 +1,432 @@
+/* ─── GAME SCREEN (HUD) ────────────────────────────────────────────────────── */
+/* screen-gm: full-bleed canvas with a heads-up display layered on top.        */
+
+.gm-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* ─── options button (top right) ───────────────────────────────────────────── */
+
+.sh-button.gm-options-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4em;
+    line-height: 1;
+    background: var(--bg-col);
+    z-index: 6;
+}
+
+.sh-button.gm-options-btn:hover {
+    background: var(--main-col);
+    color: var(--bg-col);
+}
+
+/* ─── HUD shell ────────────────────────────────────────────────────────────── */
+
+.hud {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 33.333vh;
+    display: flex;
+    align-items: flex-end;
+    z-index: 5;
+}
+
+.hud-panel {
+    position: relative;
+    height: 100%;
+    border: 2px solid var(--main-col);
+    background: var(--bg-col);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: bf 10s infinite;
+}
+
+#hud-actions { width: 16%; }
+#hud-hp      { width: 5%;  }
+#hud-act     { width: 5%;  }
+#hud-deck    { width: 46%; height: 80%; }
+#hud-status  { width: 28%; flex-direction: row; }
+
+/* ─── shared header / footer chrome (same idiom as .ne-header / .le-header) ── */
+
+.hud-panel__header {
+    padding: 6px 4px;
+    text-align: center;
+    font-weight: bold;
+    font-size: 0.72em;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--bg-col);
+    background: var(--main-col);
+    text-shadow: none;
+    animation: none;
+    flex-shrink: 0;
+}
+
+.hud-panel__footer {
+    padding: 4px;
+    text-align: center;
+    font-size: 0.75em;
+    letter-spacing: 0.06em;
+    border-top: 2px solid var(--main-col);
+    flex-shrink: 0;
+}
+
+.hud-panel__body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+/* ─── meters (HP / ACT) ────────────────────────────────────────────────────── */
+
+.hud-meter {
+    position: absolute;
+    inset: 6px;
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1px;
+}
+
+.hud-segment {
+    width: 70%;
+    flex: 1 1 0;
+    min-height: 2px;
+}
+
+.hud-segment--filled { background: var(--main-col); }
+.hud-segment--empty  { background: transparent; border: 1px solid rgba(0, 255, 65, 0.25); }
+
+/* ─── deck / installed programs ───────────────────────────────────────────── */
+
+.hud-deck-programs {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 8px 8px 0;
+    height: 100%;
+}
+
+.hud-program {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+
+    border: 2px solid var(--main-col);
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+
+    padding: 6px 2px 0;
+    font-size: 0.65em;
+    letter-spacing: 0.03em;
+    text-align: center;
+    overflow: hidden;
+}
+
+/* tab states (playerui.js renderPrograms) */
+
+.hud-program--unavailable {
+    height: 50%;
+    background: #161616;
+    color: #777;
+    border-color: #555;
+}
+
+.hud-program--click {
+    cursor: pointer; /* clicking does something: use / activate / deactivate */
+}
+
+.hud-program--available {
+    height: 75%;
+    background: rgba(204, 170, 0, 0.18);
+    color: #ccaa00;
+    border-color: #ccaa00;
+    cursor: pointer;
+}
+
+.hud-program--active {
+    height: 100%;
+    background: rgba(255, 0, 0, 0.18);
+    color: #ff6666;
+    border-color: #ff0000;
+}
+
+.hud-program--destroyed {
+    height: 50%;
+    background: #161616;
+    color: #555;
+    border-color: #555;
+}
+
+.hud-program__rez {
+    margin-top: 6px;
+    font-size: 0.9em;
+    font-weight: bold;
+}
+
+/* destroyed marker (X) */
+.hud-program--destroyed::before,
+.hud-program--destroyed::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 100%;
+    height: 2px;
+    background: #ff4444;
+}
+
+.hud-program--destroyed::before { transform: rotate(35deg); }
+.hud-program--destroyed::after  { transform: rotate(-35deg); }
+
+.hud-deck-programs__empty {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 0.85em;
+    letter-spacing: 0.14em;
+    opacity: 0.4;
+}
+
+/* ─── status / info split ──────────────────────────────────────────────────── */
+
+.hud-status-col {
+    position: relative;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.hud-status-col--status {
+    width: 40%;
+    border-right: 2px solid var(--main-col);
+}
+
+.hud-status-col--info {
+    width: 60%;
+}
+
+.hud-status-col .hud-panel__body {
+    padding: 8px;
+    font-size: 0.72em;
+    letter-spacing: 0.04em;
+    overflow-y: auto;
+}
+
+.hud-status-col--info .hud-panel__body {
+    font-size: 1.1em;
+}
+
+/* ─── info-box hover targets (status entries, deck programs, actions) ────── */
+
+.hud-status-entry {
+    cursor: default;
+    padding: 2px 0;
+}
+
+.hud-status-entry:hover,
+.hud-program:hover {
+    outline: 1px dashed var(--main-col);
+    outline-offset: -2px;
+}
+
+.hud-info-name {
+    font-weight: bold;
+    font-size: 1.3em;
+    letter-spacing: 0.08em;
+    text-align: center;
+    margin-bottom: 6px;
+}
+
+.hud-info-desc {
+    font-size: 1.05em;
+    line-height: 1.5;
+    opacity: 0.85;
+}
+
+/* ─── actions panel ────────────────────────────────────────────────────────── */
+
+.hud-actions-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    overflow-y: auto;
+}
+
+.hud-action-btn {
+    margin: 0;
+}
+
+/* ─── COMBAT SCREEN ────────────────────────────────────────────────────────── */
+/* Swaps in over .gm-canvas whenever world.inCombat is true. Deliberately    */
+/* minimal — a list of opponents — since combat mechanics don't exist yet.   */
+
+.gm-combat-screen {
+    position: absolute;
+    inset: 0;
+    display: none; /* toggled to flex by playerui.js whenever the player is in combat */
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 18px;
+    padding: 24px 0 33.333vh; /* the bottom third is the HUD */
+    background: #0a0a0a;
+    z-index: 4;
+}
+
+.gm-combat-canvas {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    display: block;
+}
+
+.gm-combat-title {
+    font-size: 1.4em;
+    letter-spacing: 0.3em;
+    color: #ff0066;
+    text-transform: uppercase;
+    animation: flicker 2s infinite;
+}
+
+.gm-combat-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 280px;
+}
+
+.gm-combat-entry {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 2px solid var(--main-col);
+    background: rgba(255, 0, 102, 0.06);
+    padding: 10px 16px;
+    font-size: 0.9em;
+    letter-spacing: 0.06em;
+    animation: bf 10s infinite;
+}
+
+.gm-combat-entry__name {
+    font-weight: bold;
+}
+
+.gm-combat-entry__hp {
+    opacity: 0.8;
+}
+
+/* the title steps aside for the enemy box at the top centre */
+.gm-combat-title {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+}
+
+/* ─── ENEMY BOX (combat screen, top centre) ────────────────────────────────── */
+/* icon square | name over detail | square with the ZAP button                 */
+
+.gm-combat-box {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none; /* shown by playerui.js while an enemy is hovered or pinned */
+    align-items: stretch;
+    gap: 10px;
+    padding: 8px;
+    border: 2px solid var(--main-col);
+    background: var(--bg-col);
+    animation: bf 10s infinite;
+    z-index: 2;
+}
+
+.gm-cb-icon,
+.gm-cb-actions {
+    width: 92px;
+    height: 92px;
+    flex-shrink: 0;
+    border: 2px solid var(--main-col);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.gm-cb-icon canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.gm-cb-info {
+    min-width: 230px;
+    display: flex;
+    flex-direction: column;
+}
+
+.gm-cb-name,
+.gm-cb-detail {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    border: 2px solid var(--main-col);
+    letter-spacing: 0.08em;
+}
+
+.gm-cb-name {
+    font-weight: bold;
+    border-bottom-width: 1px;
+}
+
+.gm-cb-detail {
+    border-top-width: 1px;
+    font-size: 0.95em;
+}
+
+.sh-button.gm-cb-zap {
+    width: 64px;
+    height: 64px;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95em;
+    letter-spacing: 0.1em;
+}
+
+/* loading symbol shown in the actions panel when it isn't the player's turn */
+.hud-loader {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: block;
+}

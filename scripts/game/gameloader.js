@@ -7,7 +7,7 @@
 //
 // Hand-off to the game / network layer:
 //   JACK IN (solo)    -> Store session.game = { mode: "solo", level, char }, then shows #screen-gm (gametest.js)
-//   JACK IN (connect) -> GLNet.connect({ hostCode, char })  resolves { level, id, players }, then session.game is saved
+//   JACK IN (connect) -> GLNet.connect({ hostCode, char })  resolves { id, players }, then session.game is saved
 //   START NETWORK     -> GLNet.host({ level })              resolves the host code; the host popup then shows a live lobby
 //                        then session.game = { mode: "host", level } and #screen-gm opens. See net.js.
 // If GLNet isn't loaded the loader says so.
@@ -19,6 +19,7 @@ const GameLoader = (() => {
     const NAME_MAX = 40;
 
     const $ = id => document.getElementById(id);
+    const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
 
     const sel = { level: null, char: null };
     const wings = [];
@@ -36,6 +37,7 @@ const GameLoader = (() => {
         if (!f) return;
         f.textContent = msg;
         f.style.color = bad ? "#ff4444" : "";
+        if (bad) sfx("error");
     }
     const jackFb = (m, bad) => say("gl-jack-feedback", m, bad);
     const hostFb = (m, bad) => say("gl-host-feedback", m, bad);
@@ -103,7 +105,7 @@ const GameLoader = (() => {
         ta.spellcheck = false;
 
         const fb = el("div", "sl-feedback");
-        const feedback = (m, bad) => { fb.textContent = m; fb.style.color = bad ? "#ff4444" : ""; };
+        const feedback = (m, bad) => { fb.textContent = m; fb.style.color = bad ? "#ff4444" : ""; if (bad) sfx("error"); };
 
         const load = el("div", "sh-button", "LOAD");
         load.addEventListener("click", () => {
@@ -302,11 +304,22 @@ const GameLoader = (() => {
     }
 
     // ---------- popups ----------
-    function hideAll() { for (const id of POPUPS) { const p = $(id); if (p) p.style.display = "none"; } }
+    // quiet = true when another popup is about to open (no close sound in between)
+    function hideAll(quiet) {
+        let wasOpen = false;
+        for (const id of POPUPS) {
+            const p = $(id);
+            if (!p) continue;
+            if (p.style.display === "flex") wasOpen = true;
+            p.style.display = "none";
+        }
+        if (wasOpen && quiet !== true) sfx("popup_close");
+    }
 
     function showOnly(id) {
-        hideAll();
+        hideAll(true);
         $(id).style.display = "flex";
+        sfx("popup_open");
         wings.forEach(w => w.renderList()); // saves may have changed in the editors
     }
 
@@ -349,7 +362,7 @@ const GameLoader = (() => {
 
         jackFb("CONNECTING...");
         Promise.resolve(net.connect({ hostCode, char: sel.char })).then(
-            r => launch({ mode: "connect", hostCode, char: sel.char, level: r && r.level }),
+            () => launch({ mode: "connect", hostCode, char: sel.char }),
             e => jackFb(errText(e), true)
         );
     }
@@ -413,15 +426,15 @@ const GameLoader = (() => {
 
         on("gl-play-connect", () => openJack("connect"));
         on("gl-play-solo", () => openJack("solo"));
-        on("gl-play-close", hideAll);
-        on("gl-tutorial-close", hideAll);
+        on("gl-play-close", () => hideAll());
+        on("gl-tutorial-close", () => hideAll());
 
         on("gl-jackin", jackIn);
         on("gl-jack-close", () => showOnly("pu-gl-play"));
         on("gl-start-net", startNetwork);
-        on("gl-host-close", hideAll);
+        on("gl-host-close", () => hideAll());
 
-        window.addEventListener("hashchange", hideAll); // back/forward shouldn't leave popups hanging
+        window.addEventListener("hashchange", () => hideAll()); // back/forward shouldn't leave popups hanging
 
         const net = window.GLNet;
         if (net) {

@@ -58,6 +58,45 @@ Content.register({
     ],
 
     programs: [{
+            id: "at_exmp_sword",
+            type: "attacker",
+            name: "sword",
+            desc: "example attacker the smithy turns into a hammer",
+            cost: 40,
+            sl: 1,
+            atk: 1,
+            targets: ["n", "b"],
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
+        },
+        {
+            id: "at_exmp_hammer",
+            type: "attacker",
+            name: "hammer",
+            desc: "example attacker the smithy turns into a sword",
+            cost: 40,
+            sl: 1,
+            atk: 2,
+            targets: ["n", "b"],
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
+        },
+        {
+            id: "atk_exmp_dot",
+            type: "attacker",
+            name: "damage over time",
+            desc: "adds example turn damage status",
+            cost: 50,
+            sl: 1,
+            atk: 2,
+            targets: ["n", "b"], // netrunners, black ice (programs don't have statuses, they aren't entities)
+            game: {
+                onattackhit(ctx) { ctx.addstatus(ctx.target, "st_exmp_turndam"); },
+            },
+        },
+        {
             id: "bs_test_boost",
             type: "booster",
             name: "Test Booster",
@@ -65,6 +104,7 @@ Content.register({
             cost: 20,
             sl: 1,
             hp: 7,
+            status: "st_exmp_overclock", // the status the user has while it is active
         },
         {
             id: "df_test_shield",
@@ -74,6 +114,7 @@ Content.register({
             cost: 50,
             sl: 1,
             hp: 7,
+            status: "st_exmp_ward", // the status the user has while it is active
         },
         {
             id: "at_test_spike",
@@ -82,8 +123,11 @@ Content.register({
             desc: "1 slot attacker.",
             cost: 50,
             sl: 1,
-            hp: 7,
             atk: 1,
+            targets: ["n", "b"], // netrunners, black ice
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
         },
         {
             id: "at_test_heavy",
@@ -92,8 +136,11 @@ Content.register({
             desc: "2 slot attacker. Good for testing the Compression Chip.",
             cost: 150,
             sl: 2,
-            hp: 10,
             atk: 3,
+            targets: ["n", "b"], // netrunners, black ice
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
         },
         {
             id: "bi_test_hound",
@@ -107,11 +154,26 @@ Content.register({
             spd: 6,
             atk: 2,
             def: 2,
-            targets: ["nr"],
+            targets: ["n", "p"], // netrunners and their active programs
+            game: {
+                onattackhit(ctx) {
+                    const dmg = ctx.roll(6); // 1d6
+                    if (ctx.targetProgram) ctx.damageprogram(ctx.target, ctx.targetProgram.upid, dmg); // hit an active program
+                    else ctx.damage(ctx.target, dmg);                                                    // hit the netrunner
+                },
+            },
         },
     ],
 
     hardware: [{
+            id: "hw_exmp_smithy",
+            name: "smithy",
+            desc: "grants the smithy action",
+            cost: 200,
+            sl: 1,
+            actions: ["act_exmp_smithy"], // while installed the netrunner gets this action
+        },
+        {
             id: "hw_test_plug",
             name: "Test Plug",
             desc: "1 slot, no effects.",
@@ -146,6 +208,40 @@ Content.register({
         },
     ],
 
+    // statuses: held by entities (see statushandler.js). Their hooks are in `game`.
+    statuses: [{
+        id: "st_exmp_turndam",
+        name: "example turn damage status",
+        desc: "this status is an example of a status that damages at the start of the turn",
+        game: {
+            onturnstart(ctx) { ctx.damage(ctx.self, 2); }, // self = the entity the status is on
+        },
+    },
+    {
+        id: "ef_on_fire",
+        name: "on fire!",
+        desc: "burning: takes 2 damage at the start of every turn. Extinguish puts it out.",
+        game: {
+            onturnstart(ctx) { ctx.damage(ctx.self, 2); },
+        },
+    },
+    {
+        id: "st_exmp_overclock",
+        name: "overclocked",
+        desc: "booster status: +1 to attack rolls while the booster is active",
+        game: {
+            onpreattack(ctx) { if (ctx.self === ctx.attacker) ctx.atkBonus += 1; },
+        },
+    },
+    {
+        id: "st_exmp_ward",
+        name: "warded",
+        desc: "defender status: +2 to defence rolls while the defender is active",
+        game: {
+            onpreattack(ctx) { if (ctx.self === ctx.target) ctx.defBonus += 2; },
+        },
+    }],
+
     effects: [{
         id: "ef_test",
         name: "Test Effect",
@@ -153,9 +249,37 @@ Content.register({
     }],
 
     actions: [{
-        id: "ac_test",
-        name: "Test Action",
-        desc: "Placeholder action.",
-        actcost: 1,
-    }],
+            id: "ac_test",
+            name: "Test Action",
+            desc: "Placeholder action.",
+            actcost: 1,
+        },
+        {
+            // available to everyone, but only shown while the netrunner is on fire at full ACT
+            id: "act_extinguish",
+            name: "extinguish",
+            desc: "puts out every fire on you",
+            global: true,
+            reveal(ctx) { return ctx.self.act === ctx.self.actmax && ctx.hasStatus("ef_on_fire"); },
+            game: {
+                onuse(ctx) {
+                    for (const st of ctx.statuses(ctx.self)) if (st.source === "ef_on_fire") ctx.removestatus(ctx.self, st.suid);
+                },
+            },
+        },
+        {
+            // not global: only netrunners with the smithy hardware have it. Costs all the ACT it has.
+            id: "act_exmp_smithy",
+            name: "smithy",
+            desc: "turns every sword program on your deck into a hammer and every hammer into a sword",
+            actcost: "all",
+            reveal(ctx) { return ctx.self.act === ctx.self.actmax; },
+            game: {
+                onuse(ctx) {
+                    const swap = { at_exmp_sword: "at_exmp_hammer", at_exmp_hammer: "at_exmp_sword" };
+                    ctx.self.char.installed = ctx.self.char.installed.map(id => swap[id] || id);
+                },
+            },
+        },
+    ],
 });

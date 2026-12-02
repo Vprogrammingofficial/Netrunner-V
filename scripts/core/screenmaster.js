@@ -1,4 +1,15 @@
 //screens hash-based routing so browser back/forward works
+const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
+
+//screens that never play page sounds (entering or leaving them is silent)
+const NO_PAGE_SFX = new Set(["screen-gm"]);
+
+//one sound per screen change: page_close when landing on the main menu, page_open otherwise
+function pageSfx(prevEl, nextId) {
+    if (!prevEl || prevEl.id === nextId) return;
+    if (NO_PAGE_SFX.has(nextId) || NO_PAGE_SFX.has(prevEl.id)) return;
+    sfx(nextId === "screen-mm" ? "page_close" : "page_open");
+}
 const HASH_TO_SCREEN = {
     "netrunnermaker": "screen-ne",
     "game": "screen-gm",
@@ -43,28 +54,34 @@ function _activate(id) {
 
 //navs to screen adds history for b/f
 function showScreen(id) {
+    const prev = document.querySelector(".screen.active");
     _activate(id);
     const hash = SCREEN_TO_HASH[id] || "mainmenu";
     if (location.hash !== "#" + hash) history.pushState(null, "", "#" + hash);
     onScreenEnter(id);
+    pageSfx(prev, id);
 }
 
 //syncs screen to any other hash change (back/forward)
 window.addEventListener("hashchange", () => {
     const raw = location.hash.replace("#", "").toLowerCase();
     const id = HASH_TO_SCREEN[raw] || "screen-mm";
+    const prev = document.querySelector(".screen.active");
     _activate(id);
     onScreenEnter(id);
+    pageSfx(prev, id);
 });
 
 //popups
-function showPopup(id) {
+function showPopup(id, quiet) {
     document.getElementById(id).style.display = 'flex';
     Store.set("session.popup", id);
+    if (!quiet) sfx("popup_open");
 }
 
 function hidePopup(id) {
     document.getElementById(id).style.display = 'none';
+    sfx("popup_close");
     if (Store.get("session.popup") === id) Store.delete("session.popup");
 }
 
@@ -79,6 +96,42 @@ function restoreSession() {
     onScreenEnter(id);
 
     const popup = Store.get("session.popup");
-    if (popup && document.getElementById(popup)) showPopup(popup);
+    if (popup && document.getElementById(popup)) showPopup(popup, true); //quiet: restoring after a reload
     else Store.delete("session.popup");
 }
+
+//escape: closes the open popup. With no popup open it leaves the current screen:
+//level editor / game loader / netrunner maker -> main menu, game -> game loader
+const ESCAPE_TO = {
+    "screen-le": "screen-mm",
+    "screen-gl": "screen-mm",
+    "screen-ne": "screen-mm",
+    "screen-gm": "screen-gl",
+};
+
+//the popup on top (popups are stacked in page order, so the last open one is the top one)
+function topOpenPopup() {
+    let top = null;
+    document.querySelectorAll(".popup").forEach(p => { if (p.style.display === "flex") top = p; });
+    return top;
+}
+
+function closePopupEl(p) {
+    if (p.id === "pu-saveload" && typeof SaveLoad !== "undefined") SaveLoad.close(); //it has its own timers to clear
+    else hidePopup(p.id);
+}
+
+function leaveScreen(id) {
+    const target = ESCAPE_TO[id];
+    if (!target) return;
+    if (id === "screen-gm" && typeof Player !== "undefined") Player.leave(); //stops the game, then shows the game loader
+    else showScreen(target);
+}
+
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || e.repeat) return;
+    const popup = topOpenPopup();
+    if (popup) { closePopupEl(popup); return; }
+    const screen = document.querySelector(".screen.active");
+    if (screen) leaveScreen(screen.id);
+});

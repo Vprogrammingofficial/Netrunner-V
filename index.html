@@ -15,6 +15,8 @@
     <link href="styles/netrunner_maker.css" rel="stylesheet">
     <link href="styles/level_editor.css" rel="stylesheet">
     <link href="styles/game_loader.css" rel="stylesheet">
+    <link href="styles/game_ui.css" rel="stylesheet">
+    <link href="styles/debug.css" rel="stylesheet">
 </head>
 
 <body>
@@ -81,8 +83,69 @@
         </div>
     </div>
 
-    <!--Game (connection test)-->
+    <!--Game (the actual netrun)-->
     <div id="screen-gm" class="screen">
+        <canvas id="gm-canvas" class="gm-canvas"></canvas>
+        <div id="gm-combat-screen" class="gm-combat-screen">
+            <div class="gm-combat-title">COMBAT</div>
+            <canvas id="gm-combat-canvas" class="gm-combat-canvas"></canvas>
+            <div id="gm-combat-box" class="gm-combat-box">
+                <div class="gm-cb-icon"><canvas id="gm-cb-icon" width="96" height="96"></canvas></div>
+                <div class="gm-cb-info">
+                    <div class="gm-cb-name" id="gm-cb-name"></div>
+                    <div class="gm-cb-detail" id="gm-cb-detail"></div>
+                </div>
+                <div class="gm-cb-actions">
+                    <div class="sh-button gm-cb-zap" id="gm-cb-zap">ZAP</div>
+                </div>
+            </div>
+        </div>
+        <div id="gm-options" class="sh-button gm-options-btn" title="Options" onclick="showPopup('pu-options')">&#9881;</div>
+
+        <div id="gm-hud" class="hud">
+
+            <div id="hud-actions" class="hud-panel">
+                <div class="hud-panel__header">ACTIONS</div>
+                <div class="hud-panel__body hud-actions-body" id="hud-actions-body"></div>
+            </div>
+
+            <div id="hud-hp" class="hud-panel">
+                <div class="hud-panel__header">HP</div>
+                <div class="hud-panel__body">
+                    <div class="hud-meter" id="hud-hp-meter"></div>
+                </div>
+                <div class="hud-panel__footer" id="hud-hp-label">--/--</div>
+            </div>
+
+            <div id="hud-act" class="hud-panel">
+                <div class="hud-panel__header">ACT</div>
+                <div class="hud-panel__body">
+                    <div class="hud-meter" id="hud-act-meter"></div>
+                </div>
+                <div class="hud-panel__footer" id="hud-act-label">--/--</div>
+            </div>
+
+            <div id="hud-deck" class="hud-panel">
+                <div class="hud-panel__header">DECK</div>
+                <div class="hud-panel__body hud-deck-programs" id="hud-deck-programs"></div>
+            </div>
+
+            <div id="hud-status" class="hud-panel">
+                <div class="hud-status-col hud-status-col--status">
+                    <div class="hud-panel__header">STATUS</div>
+                    <div class="hud-panel__body" id="hud-status-list"></div>
+                </div>
+                <div class="hud-status-col hud-status-col--info">
+                    <div class="hud-panel__header">INFO</div>
+                    <div class="hud-panel__body" id="hud-info-content"></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!--Game (connection test)-->
+    <div id="screen-gt" class="screen">
         <div class="ed-topbar">
             <div class="ed-header">GAME - CONNECTION TEST</div>
             <div class="ed-button">
@@ -185,12 +248,12 @@
             <div class="opt-section" id="opt-visual"></div>
 
             <div class="opt-header">AUDIO</div>
-            <div class="opt-section">
+            <div class="opt-section" id="opt-audio">
 
             </div>
 
             <div class="opt-header">RADIO</div>
-            <div class="opt-section">
+            <div class="opt-section" id="opt-radio">
 
             </div>
 
@@ -330,7 +393,26 @@
     <script src="scripts/game/net.js"></script>
     <script src="scripts/game/gameloader.js"></script>
     <script src="scripts/game/gametest.js"></script>
+    <script src="scripts/game/world.js"></script>
+    <script src="scripts/game/initializer.js"></script>
+    <script src="scripts/game/gamecore.js"></script>
+    <script src="scripts/game/entityhandler.js"></script>
+    <script src="scripts/game/netrunnerhandler.js"></script>
+    <script src="scripts/game/combathandler.js"></script>
+    <script src="scripts/game/statushandler.js"></script>
+    <script src="scripts/game/hooks.js"></script>
+    <script src="scripts/game/attackhandler.js"></script>
+    <script src="scripts/game/actionhandler.js"></script>
+    <script src="scripts/game/programhandler.js"></script>
+    <script src="scripts/game/blackicehandler.js"></script>
+    <script src="scripts/game/autohost.js"></script>
+    <script src="scripts/game/playerui.js"></script>
+    <script src="scripts/game/player.js"></script>
+    <script src="scripts/game/debug.js"></script>
     <script src="scripts/core/options.js"></script>
+    <script src="scripts/core/soundengine.js"></script>
+    <script src="content/music/music_list.js"></script>
+    <script src="scripts/core/radio.js"></script>
 
 
     <script>

@@ -4,7 +4,7 @@
 // Model: the host is the authority. Clients connect to the host only (star topology), never to each other.
 //
 //   GLNet.host({ level, options? })      -> Promise<code>                  level is { name, data } (what the loader stores)
-//   GLNet.connect({ hostCode, char })    -> Promise<{ level, id, players }>
+//   GLNet.connect({ hostCode, char })    -> Promise<{ id, players }>
 //   GLNet.leave()                        -> Promise                         graceful: tells the other side first
 //   GLNet.send(data)                     client: to the host. host: to every client.
 //   GLNet.sendTo(id, data)               host only
@@ -19,7 +19,7 @@
 //
 // Wire protocol (all messages are objects with a string `t`):
 //   client -> host   hello {proto, char} | pong {ts} | ping {ts} | app {data} | leave
-//   host -> client   welcome {proto, id, level, options, players} | reject {reason} | players {players}
+//   host -> client   welcome {proto, id, players} | reject {reason} | players {players}
 //                    ping {ts} | pong {ts} | app {from, data} | bye {reason}
 
 const GLNet = (() => {
@@ -299,7 +299,7 @@ const GLNet = (() => {
             const p = { id: nextId++, name: char.name, team: char.team, char, conn, ping: null, lastSeen: now() };
             players.set(p.id, p);
 
-            safeSend(conn, { t: "welcome", proto: PROTO, id: p.id, level, options, players: hostRoster() });
+            safeSend(conn, { t: "welcome", proto: PROTO, id: p.id, players: hostRoster() });
             emit("join", { player: pub(p) });
             broadcastRoster();
             return p;
@@ -404,8 +404,6 @@ const GLNet = (() => {
                             done = true;
                             clearTimeout(timer);
                             myId = msg.id;
-                            level = msg.level;
-                            options = msg.options || {};
                             roster = Array.isArray(msg.players) ? msg.players : [];
                             wirePeer(peer);
                             timers.push(setInterval(() => {
@@ -413,7 +411,7 @@ const GLNet = (() => {
                             }, 1000));
                             setState("connected");
                             emit("players", roster);
-                            resolve({ level, id: myId, players: roster, options });
+                            resolve({ id: myId, players: roster });
                             break;
                         case "reject":
                             fail(new Error(String(msg.reason || "REJECTED")));

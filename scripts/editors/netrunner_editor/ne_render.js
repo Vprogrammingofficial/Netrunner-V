@@ -27,7 +27,8 @@ const NERender = (() => {
             return `${s.pr + s.uv + s.hw} SLOTS (${s.pr}P ${s.uv}U ${s.hw}H) | ${item.cost}eb`;
         }
         if (item.kind === "program") {
-            const bits = [item.type.replace("_", " ").toUpperCase(), "SL " + item.sl, "HP " + item.hp];
+            const bits = [item.type.replace("_", " ").toUpperCase(), "SL " + item.sl];
+            if (item.hp != null) bits.push("HP " + item.hp); // attackers have no hp
             for (const k of ["atk", "def", "per", "spd"]) if (item[k] != null) bits.push(k.toUpperCase() + " " + item[k]);
             bits.push(item.cost + "eb");
             return bits.join(" | ");
@@ -57,7 +58,7 @@ const NERender = (() => {
     function renderSidebar(v) {
         const a = Content.getActive();
         fillList("ne-decks", a.decks, v.deck && v.deck.id);
-        fillList("ne-programs", a.programs);
+        fillList("ne-programs", a.programs.filter(p => !p.always)); // ever-present programs (zap) aren't installed
         fillList("ne-hardware", a.hardware);
     }
 

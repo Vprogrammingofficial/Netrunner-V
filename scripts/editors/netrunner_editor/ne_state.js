@@ -93,6 +93,7 @@ const NEState = (() => {
 
             if (!x.def) { drop("Content no longer available"); continue; }
             if (!deck) { drop("No deck selected"); continue; }
+            if (x.def.always) { drop("Always available, nothing to install"); continue; }
 
             let sl = x.def.sl;
             if (x.kind === "program") {

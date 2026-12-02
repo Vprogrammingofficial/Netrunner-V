@@ -4,6 +4,8 @@
 (function() {
     const $ = id => document.getElementById(id);
 
+    const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
+
     // save/load popup adapter (see saveload.js). Saves are stored flat so the level editor can use them as sources.
     const SL_ADAPTER = {
         kind: "char",
@@ -45,6 +47,7 @@
         sidebar.addEventListener("click", e => {
             const c = e.target.closest(".ne-card");
             if (!c || c.dataset.kind !== "deck") return;
+            sfx("deck_selected");
             NERender.flashDropped(NEState.selectDeck(c.dataset.id));
         });
 
@@ -53,6 +56,7 @@
             const c = e.target.closest(".ne-card");
             if (!c || c.dataset.kind === "deck") return;
             const r = NEState.install(c.dataset.kind, c.dataset.id);
+            sfx(r.ok ? "slot_filled" : "error");
             if (!r.ok) NERender.flash(r.reason);
             else NERender.flashDropped(r.dropped);
         });
@@ -62,6 +66,7 @@
         $("ne-main").addEventListener("click", e => {
             const b = e.target.closest("[data-remove]");
             if (!b) return;
+            sfx("slot_emptied");
             const dropped = b.dataset.scope === "external" ?
                 NEState.removeExternal(b.dataset.remove) :
                 NEState.remove(b.dataset.remove);

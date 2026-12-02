@@ -23,6 +23,7 @@ const SaveLoad = (() => {
     const DEBOUNCE_MS = 300;
     const NAME_MAX = 40;
     const $ = id => document.getElementById(id);
+    const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
 
     let adapter = null;
     let unsub = null;
@@ -59,6 +60,7 @@ const SaveLoad = (() => {
         const f = $("sl-feedback");
         f.textContent = msg;
         f.style.color = bad ? "#ff4444" : "";
+        if (bad) sfx("error");
     }
 
     const currentName = () => String(adapter.getName() ?? "").trim().slice(0, NAME_MAX);
@@ -204,11 +206,13 @@ const SaveLoad = (() => {
         renderList();
         setFeedback("");
         $(POPUP).style.display = "flex";
+        sfx("popup_open");
     }
 
     function close() {
         clearTimeout(timer);
         const p = $(POPUP);
+        if (p && p.style.display === "flex") sfx("popup_close");
         if (p) p.style.display = "none";
     }
 

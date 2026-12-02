@@ -2,6 +2,7 @@
 
 const NEDragDrop = (() => {
     let payload = null; // { kind, id }
+    const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
 
     function setupZone(zone, onDrop) {
         zone.addEventListener("dragover", e => {
@@ -37,13 +38,15 @@ const NEDragDrop = (() => {
 
         setupZone(document.getElementById("ne-deckbox"), p => {
             const r = NEState.install(p.kind, p.id);
+            sfx(r.ok ? "slot_filled" : "error");
             if (!r.ok) NERender.flash(r.reason);
             else NERender.flashDropped(r.dropped);
         });
 
         setupZone(document.getElementById("ne-external-zone"), p => {
-            if (p.kind !== "hardware") { NERender.flash("Only hardware can be installed externally."); return; }
+            if (p.kind !== "hardware") { sfx("error"); NERender.flash("Only hardware can be installed externally."); return; }
             const r = NEState.installExternal(p.id);
+            sfx(r.ok ? "slot_filled" : "error");
             if (!r.ok) NERender.flash(r.reason);
             else NERender.flashDropped(r.dropped);
         });

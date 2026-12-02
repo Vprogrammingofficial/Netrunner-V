@@ -2,11 +2,16 @@
 // SVGs live in content packs: the `icons` collection (core icons are in cdpr_rd.js) and the
 // optional `svg` field on black ice programs. Anything without an image falls back to a coloured
 // square so the editor never breaks.
+//
+// draw(ctx, key, x, y, size, color?): with a color the icon is drawn as a silhouette in that color (cached per key + color).
+// The fallback square uses the color too.
 
 const LEAssets = (() => {
     const cache = {};   // key -> HTMLImageElement
     const pending = {}; // key -> Promise
     const failed = {};  // key -> true (don't retry / re-warn)
+    const tinted = {};  // key|color -> canvas holding the icon filled with that color
+    const TINT_SIZE = 128;
 
     function make(key, svg) {
         if (cache[key]) return Promise.resolve(cache[key]);
@@ -46,15 +51,33 @@ const LEAssets = (() => {
         return "file";
     }
 
-    function draw(ctx, key, x, y, size) {
+    function tint(key, color) {
+        const id = key + "|" + color;
+        if (tinted[id]) return tinted[id];
+        const img = cache[key];
+        if (!img) return null;
+        const c = document.createElement("canvas");
+        c.width = c.height = TINT_SIZE;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0, TINT_SIZE, TINT_SIZE);
+        g.globalCompositeOperation = "source-in"; // keep only the icon's shape, fill it with the color
+        g.fillStyle = color;
+        g.fillRect(0, 0, TINT_SIZE, TINT_SIZE);
+        tinted[id] = c;
+        return c;
+    }
+
+    function draw(ctx, key, x, y, size, color) {
         const img = cache[key];
         if (!img) {
-            ctx.fillStyle = (key.startsWith("ice_") || key === "netrunner" || key === "lock") ? "#ff0066" : "#00ff41";
+            ctx.fillStyle = color || ((key.startsWith("ice_") || key === "netrunner" || key === "lock") ? "#ff0066" : "#00ff41");
             ctx.fillRect(x - size / 2, y - size / 2, size, size);
             return;
         }
-        ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+        ctx.drawImage(color ? tint(key, color) : img, x - size / 2, y - size / 2, size, size);
     }
 
-    return { load, iconKey, draw };
+    const has = key => !!cache[key]; // is this icon's image loaded?
+
+    return { load, iconKey, draw, has };
 })();

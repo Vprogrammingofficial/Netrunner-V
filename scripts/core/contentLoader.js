@@ -3,8 +3,17 @@
 //
 // A pack is plain data (see packs/test_pack.js for the full format):
 //   { id, name, version, core?: true, dependencies: [packIds],
-//     decks: [], programs: [], hardware: [], effects: [], actions: [], icons: [] }
+//     decks: [], programs: [], hardware: [], effects: [], actions: [], statuses: [], icons: [] }
 //   core: true packs can't be disabled. icons: [{ id, name, svg }] are looked up by id (level editor etc).
+//
+// Hooks: an item can carry `maker: { onProgramAdd }` (decks / hardware, used by the netrunner maker) and
+// `game: { onuse, onpreattack, onattackhit, onattackmiss, onturnstart, onturnend, onstatusadd, onstatusremove }` (any item, used
+// during play, see hooks.js). Actions have `reveal(ctx)`, `effect`, `global`, and deck / hardware / status items can list
+// `actions: [ids]` they grant, see actionhandler.js. Statuses are their own collection: entities hold them by id, see statushandler.js.
+// Both must be objects of functions.
+// Program types: attacker (no hp, can't be targeted, once per turn), defender (activated once, can't be switched off), booster
+// (switched on and off freely), summoner (summons a black ice), black_ice (the definition of a black ice entity).
+// A program with `always: true` is ever present (like zap): sl 0, no hp, never installed, never shown in the maker.
 //
 // Other systems only use:
 //   Content.getActive()            -> { decks, programs, hardware, effects, actions, icons } (enabled packs only)
@@ -20,9 +29,10 @@ const Content = (() => {
         hardware: "hardware",
         effects: "effect",
         actions: "action",
+        statuses: "status",
         icons: "icon",
     };
-    const PROGRAM_TYPES = ["booster", "defender", "attacker", "black_ice"];
+    const PROGRAM_TYPES = ["booster", "defender", "attacker", "summoner", "black_ice"];
     const MAX_DECK_SLOTS = 9;
     const ENABLED_PATH = "content.enabled"; // { [packId]: false } only explicit flags are stored
 
@@ -60,8 +70,10 @@ const Content = (() => {
         },
         programs(it) {
             if (!PROGRAM_TYPES.includes(it.type)) return `type must be one of ${PROGRAM_TYPES.join("/")}`;
-            if (!isInt(it.sl, 1)) return "sl must be an integer >= 1";
-            if (!isInt(it.hp, 1)) return "hp must be an integer >= 1";
+            const minSl = it.always ? 0 : 1; // ever-present programs (always: true) take no slots and have no hp
+            if (!isInt(it.sl, minSl)) return `sl must be an integer >= ${minSl}`;
+            if (!it.always && it.type !== "attacker" && !isInt(it.hp, 1)) return "hp must be an integer >= 1 (attackers have no hp)";
+            if (it.status !== undefined && typeof it.status !== "string") return "status must be the id of a status (given to the user while the program is active)";
             return null;
         },
         hardware(it) {
@@ -69,9 +81,12 @@ const Content = (() => {
             return null;
         },
         effects() { return null; },
+        statuses() { return null; }, // { id, name, desc, data?, game: { onturnstart, ... } } see hooks.js / statushandler.js
         actions(it) {
             const c = it.actcost;
             if (c !== undefined && c !== "all" && !(typeof c === "number" && c >= 0)) return 'actcost must be a number >= 0 or "all"';
+            if (it.reveal !== undefined && typeof it.reveal !== "function") return "reveal must be a function";
+            if (it.effect !== undefined && typeof it.effect !== "string") return "effect must be a string (the name of hardcoded code)";
             return null;
         },
         icons(it) {
@@ -79,6 +94,23 @@ const Content = (() => {
             return null;
         },
     };
+
+    // maker (decks / hardware) and game (any item) hold hook functions
+    function hookError(item) {
+        for (const group of ["maker", "game"]) {
+            const h = item[group];
+            if (h === undefined) continue;
+            if (!h || typeof h !== "object" || Array.isArray(h)) return `${group} must be an object of functions`;
+            for (const [k, fn] of Object.entries(h)) if (typeof fn !== "function") return `${group}.${k} must be a function`;
+        }
+        return null;
+    }
+
+    // decks, hardware and statuses can grant actions while they are active: actions: ['act_id', ...]
+    function grantError(item) {
+        if (item.actions === undefined) return null;
+        return Array.isArray(item.actions) && item.actions.every(a => typeof a === "string") ? null : "actions must be an array of action ids";
+    }
 
     function normalizeItem(coll, raw, packId) {
         if (!raw || typeof raw !== "object") return { error: "not an object" };
@@ -91,7 +123,7 @@ const Content = (() => {
             desc: raw.desc ?? "",
             cost: raw.cost ?? 0,
         };
-        const err = VALIDATORS[coll](item);
+        const err = VALIDATORS[coll](item) || hookError(item) || grantError(item);
         if (err) return { error: err };
         return { item: Object.freeze(item) };
     }
@@ -177,7 +209,7 @@ const Content = (() => {
 
     // ---- active content ----
     function buildActive() {
-        const out = { decks: [], programs: [], hardware: [], effects: [], actions: [], icons: [], _byId: {} };
+        const out = { decks: [], programs: [], hardware: [], effects: [], actions: [], statuses: [], icons: [], _byId: {} };
         for (const coll of Object.keys(COLLECTIONS)) out._byId[coll] = new Map();
 
         for (const p of packs.values()) {
@@ -203,7 +235,7 @@ const Content = (() => {
 
     function getActive() {
         const a = active();
-        return { decks: a.decks, programs: a.programs, hardware: a.hardware, effects: a.effects, actions: a.actions, icons: a.icons };
+        return { decks: a.decks, programs: a.programs, hardware: a.hardware, effects: a.effects, actions: a.actions, statuses: a.statuses, icons: a.icons };
     }
 
     function get(collection, id) {

@@ -1,0 +1,261 @@
+/* ───────── debug panel (debug.js) ───────── */
+/* sits above everything, including the CRT overlay (z 9000) and popups (z 20) */
+
+.dbg-panel {
+    position: fixed;
+    z-index: 2147483647;
+    display: none;
+    flex-direction: column;
+    width: 460px;
+    height: 540px;
+    min-width: 320px;
+    min-height: 220px;
+    max-width: 100vw;
+    max-height: 100vh;
+    resize: both;
+    overflow: hidden;
+    border: 2px solid var(--main-col);
+    background: var(--bg-col);
+    color: var(--main-col);
+    font-family: var(--font);
+    font-size: 12px;
+    line-height: 1.4;
+    text-shadow: none;
+    box-shadow: 0 0 6px var(--main-col), 0 8px 24px rgba(0, 0, 0, 0.7);
+}
+
+.dbg-dragging {
+    opacity: 0.85;
+}
+
+
+/* header (drag handle) */
+
+.dbg-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 8px;
+    background: var(--main-col);
+    color: var(--bg-col);
+    cursor: move;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.dbg-title {
+    font-weight: bolder;
+    letter-spacing: 0.18em;
+    font-size: 1.1em;
+}
+
+.dbg-close {
+    background: none;
+    border: none;
+    color: var(--bg-col);
+    font-family: var(--font);
+    font-size: 1.6em;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.dbg-close:hover {
+    opacity: 0.6;
+}
+
+
+/* tabs */
+
+.dbg-tabs {
+    flex-shrink: 0;
+    display: flex;
+    border-bottom: 2px solid var(--main-col);
+}
+
+.dbg-tab {
+    flex: 1;
+    padding: 6px 0;
+    background: transparent;
+    border: none;
+    border-right: 1px solid var(--main-col);
+    color: var(--main-col);
+    font-family: var(--font);
+    font-size: 1em;
+    letter-spacing: 0.14em;
+    cursor: pointer;
+}
+
+.dbg-tab:last-child {
+    border-right: none;
+}
+
+.dbg-tab:hover,
+.dbg-tab--active {
+    background: var(--main-col);
+    color: var(--bg-col);
+}
+
+
+/* body + toolbar */
+
+.dbg-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.dbg-view {
+    flex: 1;
+    min-height: 0;
+    display: none;
+    flex-direction: column;
+}
+
+.dbg-toolbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--main-col);
+}
+
+.dbg-btn {
+    padding: 2px 8px;
+    background: transparent;
+    border: 1px solid var(--main-col);
+    color: var(--main-col);
+    font-family: var(--font);
+    font-size: 0.9em;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+}
+
+.dbg-btn:hover {
+    background: var(--main-col);
+    color: var(--bg-col);
+}
+
+.dbg-status {
+    margin-left: auto;
+    opacity: 0.7;
+    font-size: 0.9em;
+}
+
+.dbg-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 6px 8px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+
+/* world tree */
+
+.dbg-tree {
+    white-space: nowrap;
+}
+
+.dbg-node > .dbg-children {
+    margin-left: 6px;
+    padding-left: 10px;
+    border-left: 1px dotted rgba(0, 255, 65, 0.35);
+}
+
+.dbg-summary {
+    cursor: pointer;
+    padding: 1px 0;
+    list-style-position: inside;
+}
+
+.dbg-summary:hover {
+    background: rgba(0, 255, 65, 0.1);
+}
+
+.dbg-leaf {
+    padding: 1px 0 1px 14px;
+}
+
+.dbg-key {
+    margin-right: 6px;
+}
+
+.dbg-count {
+    opacity: 0.55;
+    margin-right: 8px;
+}
+
+.dbg-hint {
+    color: #00eeff;
+}
+
+.dbg-empty {
+    opacity: 0.4;
+}
+
+.dbg-val--string {
+    color: #ccaa00;
+}
+
+.dbg-val--number {
+    color: #ffffff;
+}
+
+.dbg-val--boolean {
+    color: #ff0066;
+}
+
+.dbg-val--null,
+.dbg-val--undefined {
+    opacity: 0.5;
+}
+
+.dbg-none {
+    text-align: center;
+    opacity: 0.4;
+    letter-spacing: 0.12em;
+    padding: 16px 0 4px;
+}
+
+.dbg-none--small {
+    font-size: 0.85em;
+    padding-top: 0;
+}
+
+
+/* log */
+
+.dbg-log-row {
+    display: flex;
+    gap: 8px;
+    padding: 1px 0;
+}
+
+.dbg-log-time {
+    flex-shrink: 0;
+    opacity: 0.5;
+}
+
+.dbg-log-text {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.dbg-log-row--event .dbg-log-text {
+    color: #00eeff;
+}
+
+.dbg-log-row--warn .dbg-log-text {
+    color: #ccaa00;
+}
+
+.dbg-log-row--error .dbg-log-text {
+    color: #ff4444;
+}

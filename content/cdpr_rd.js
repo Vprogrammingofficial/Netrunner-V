@@ -17,6 +17,13 @@ Content.register({
         { id: "control",   name: "Control Node", svg: `` },
         { id: "netrunner", name: "Netrunner",    svg: `` },
         { id: "core",      name: "Core",         svg: `` },
+        // loading symbol: six frames looped at 12 fps in the actions panel when it isn't the player's turn
+        { id: "load_1",    name: "Loading 1",    svg: `` },
+        { id: "load_2",    name: "Loading 2",    svg: `` },
+        { id: "load_3",    name: "Loading 3",    svg: `` },
+        { id: "load_4",    name: "Loading 4",    svg: `` },
+        { id: "load_5",    name: "Loading 5",    svg: `` },
+        { id: "load_6",    name: "Loading 6",    svg: `` },
     ],
 
     decks: [{
@@ -56,6 +63,20 @@ Content.register({
     ],
 
     programs: [{
+            id: "zap",
+            type: "attacker",
+            name: "zap",
+            desc: "basic attack",
+            cost: 0,
+            sl: 0,
+            atk: 0,
+            always: true, // ever present: needs no slot, is never installed or shown in the maker, can't be attacked or destroyed
+            targets: ["n", "p", "b"], // netrunners, programs, black ice
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
+        },
+        {
             id: "bs_test_boost",
             type: "booster",
             name: "Test Booster",
@@ -63,6 +84,7 @@ Content.register({
             cost: 20,
             sl: 1,
             hp: 7,
+            status: "st_exmp_overclock", // the status the user has while it is active
         },
         {
             id: "df_test_shield",
@@ -72,6 +94,7 @@ Content.register({
             cost: 50,
             sl: 1,
             hp: 7,
+            status: "st_exmp_ward", // the status the user has while it is active
         },
         {
             id: "at_test_spike",
@@ -80,8 +103,11 @@ Content.register({
             desc: "1 slot attacker.",
             cost: 50,
             sl: 1,
-            hp: 7,
             atk: 1,
+            targets: ["n", "b"], // netrunners, black ice
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
         },
         {
             id: "at_test_heavy",
@@ -90,8 +116,11 @@ Content.register({
             desc: "2 slot attacker. Good for testing the Compression Chip.",
             cost: 150,
             sl: 2,
-            hp: 10,
             atk: 3,
+            targets: ["n", "b"], // netrunners, black ice
+            game: {
+                onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
+            },
         },
         {
             id: "bi_test_hound",
@@ -105,7 +134,14 @@ Content.register({
             spd: 6,
             atk: 2,
             def: 2,
-            targets: ["nr"],
+            targets: ["n", "p"], // netrunners and their active programs
+            game: {
+                onattackhit(ctx) {
+                    const dmg = ctx.roll(6); // 1d6
+                    if (ctx.targetProgram) ctx.damageprogram(ctx.target, ctx.targetProgram.upid, dmg); // hit an active program
+                    else ctx.damage(ctx.target, dmg);                                                    // hit the netrunner
+                },
+            },
         },
     ],
 
@@ -150,10 +186,61 @@ Content.register({
         desc: "Placeholder effect.",
     }],
 
+    // actions: abilities a netrunner can use when reveal() says so (see actionhandler.js). global = every netrunner has it.
+    // The effect names are hardcoded in ActionHandler.effects (not written yet for eye dee, control, pathfind and slide).
     actions: [{
-        id: "ac_test",
-        name: "Test Action",
-        desc: "Placeholder action.",
-        actcost: 1,
-    }],
+            id: "act_eye_dee",
+            name: "eye dee",
+            desc: "looks for hidden files",
+            global: true,
+            reveal(ctx) { return ctx.objects.some(o => o.type === "file" && o.dv > 0); }, // in a floor with a file with a dv
+            effect: "eye_dee_check",
+        },
+        {
+            id: "act_control",
+            name: "control",
+            desc: "attempts to control control nodes",
+            global: true,
+            reveal(ctx) { return ctx.objects.some(o => o.type === "control"); }, // in a floor with a control node
+            effect: "control_check",
+        },
+        {
+            id: "act_pathfind",
+            name: "pathfind",
+            desc: "reveals a section of the map",
+            global: true,
+            reveal(ctx) { return !ctx.inCombat; }, // not in combat
+            effect: "pathfind",
+        },
+        {
+            id: "act_slide",
+            name: "slide",
+            desc: "attempts escape from combat",
+            global: true,
+            reveal(ctx) { return ctx.inCombat; }, // in combat
+            effect: "slide",
+        },
+        {
+            id: "act_meat",
+            name: "meat action",
+            desc: "skips turn to act outside of net", // narrative
+            global: true,
+            actcost: 0,
+            reveal(ctx) { return ctx.self.act === ctx.self.actmax; },
+            game: {
+                onuse(ctx) { ctx.self.act = 0; },
+            },
+        },
+        {
+            id: "act_skip",
+            name: "skip turn",
+            desc: "skips rest of turn",
+            global: true,
+            actcost: 0,
+            reveal(ctx) { return ctx.self.act < ctx.self.actmax; },
+            game: {
+                onuse(ctx) { ctx.self.act = 0; },
+            },
+        },
+    ],
 });
