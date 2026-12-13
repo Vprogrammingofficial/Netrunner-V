@@ -1,7 +1,7 @@
 // le_render.js - draws the level editor canvas from LEState + LECamera. No editing logic here.
 
 const LERender = (() => {
-    const COL = { main: "#00ff41", entrance: "#ff0066", fill: "#1a1a1a", bg: "#0a0a0a", sel: "#ffffff" };
+    const COL = { main: "#00ff41", entrance: "#ff0066", fill: "#1a1a1a", bg: "#0a0a0a", sel: "#ffffff", core: "#8b0000" };
 
     let canvas = null;
     let ctx = null;
@@ -75,7 +75,7 @@ const LERender = (() => {
             ctx.stroke();
         }
 
-        if (f.core) LEAssets.draw(ctx, "core", p.x, p.y, 60 * z);
+        if (f.core) LEAssets.draw(ctx, "core", p.x, p.y, 60 * z, COL.core); // dark red, under the floor's contents
 
         const n = f.contents.length;
         f.contents.forEach((item, i) => {

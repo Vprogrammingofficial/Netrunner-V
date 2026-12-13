@@ -14,19 +14,22 @@
 //   turnLoop again after every command), an AI is asked what to do and a pass ends its turn. When the ACT runs
 //   out the turn ends. What costs ACT: attempting a firewall and activating a program (attacking), 1 each.
 //
+// A netrunner that has used the slide action (entity.sliding, see slidehandler.js) keeps its turn until it has travelled.
+//
 // Movement: find the shortest path from origin to destination, then walk it one connection at a time.
 //   A connection with dv > 0 is a firewall. If the netrunner's team hasn't passed it yet, trying it costs
-//   FIREWALL_ACT_COST ACT (pass or fail) and rolls 1d10 + interface: greater than the dv -> the team passes it
+//   FIREWALL_ACT_COST ACT (pass or fail) and rolls 1d10 + interface + bonus (the "backdoor" check, bonus from onpreroll hooks): greater than the dv -> the team passes it
 //   (team.firewalls_passed gets the connection id) and the walk goes on, otherwise the netrunner stops on the floor
 //   before the firewall. With no ACT left the netrunner can't try a firewall and stops there too.
 //   A firewall the team has already passed costs nothing, and neither does plain movement.
-//   Every floor the netrunner arrives on reveals its adjacent floors (added to knownworld).
+//   Every floor the netrunner passes through or arrives on is seen: who is there is recorded in the team's knownworld, and its adjacent
+//   floors are discovered (not their entities). See teamhandler.js.
 //   Arriving on a floor with an entity of another team stops the move there (passing through counts): combat starts or is
 //   joined, EntityHandler.entityMove sees to that.
 //   Team 0 starts with every firewall passed (see Initializer), so it never rolls.
 //
 // events:
-//   { type: "firewall", ueid, connection, from, to, roll, int, dv, passed, act }   from / to = the floors either side
+//   { type: "firewall", ueid, connection, from, to, roll, int, bonus, dv, passed, act }   from / to = the floors either side
 //                                                                                    act = ACT left after the attempt
 //   { type: "move", ueid, from, to }
 
@@ -46,21 +49,28 @@ const NetrunnerHandler = (() => {
     }
 
     function startTurn(world, entity) {
+        delete entity.sliding; // a slide never carries over to the next turn
         entity.actmax = actFor(entity.int);
         entity.act = entity.actmax;
+        if (entity.actPenalty) { entity.act = Math.max(0, entity.act - entity.actPenalty); delete entity.actPenalty; } // back from an unsafe jackout
         for (const p of Object.values(entity.programs || {})) { // used clears every turn: attackers and boosters work once a turn
             if (!("used" in p)) continue;
             const def = typeof Content !== "undefined" ? Content.get("programs", p.source) : undefined;
             if (def && def.type === "defender") continue; // defenders can't be reused in a run: their used never clears
+            if (def && def.type === "black_ice") continue; // a summoner is used for as long as its ice lives (summonhandler.js)
             p.used = false;
         }
     }
 
-    function turnLoop(world, entity, consultAI) {
-        while (entity.act > 0) {
+    // an AI is asked once per iteration: consultAI(world, entity) -> { pass, events }. The events it made are added to `sink`.
+    // gm: the game master plays the entities that have no player (turn.auto === false): such an entity is waited for like a player
+    function turnLoop(world, entity, consultAI, sink = [], gm = false) {
+        while (entity.act > 0 || entity.sliding) { // a pending slide keeps the turn open for the travel command even at 0 ACT
             CombatHandler.check(world, entity);           // start of every act: is the netrunner in combat?
-            if (entity.puid !== undefined) return "wait"; // a player: the host waits for their commands
-            if (consultAI(world, entity).pass) break;     // an AI that passes ends its turn (AI actions will go here and must spend ACT)
+            if ((entity.puid !== undefined && !entity.away) || gm) return "wait"; // a player (or the game master): the host waits for their commands
+            const r = consultAI(world, entity);           // an AI does one thing, spending ACT
+            if (r.events) sink.push(...r.events);
+            if (r.pass) break;                            // an AI that passes ends its turn
         }
         entity.act = 0;
         return "end";
@@ -99,10 +109,8 @@ const NetrunnerHandler = (() => {
         world.worldmap.connections.find(c => (c.from === a && c.to === b) || (c.from === b && c.to === a));
 
     function reveal(world, entity, floorId) {
-        for (const c of world.worldmap.connections) {
-            const other = c.from === floorId ? c.to : c.to === floorId ? c.from : null;
-            if (other !== null && !entity.knownworld.includes(other)) entity.knownworld.push(other);
-        }
+        TeamHandler.seeFloor(world, entity, floorId);        // who is here now
+        TeamHandler.discoverAround(world, entity, floorId);  // the floors next to it (just the floors)
     }
 
     function move(world, entity, origin, destination) {
@@ -112,6 +120,7 @@ const NetrunnerHandler = (() => {
         const team = world.teams["team_" + entity.team];
         const events = [];
         let at = origin;
+        const hookCtx = Object.assign(Hooks.context(world, events, origin), { self: entity }); // for the backdoor roll's onpreroll hooks
 
         for (let i = 1; i < path.length; i++) {
             const conn = connectionBetween(world, path[i - 1], path[i]);
@@ -120,9 +129,9 @@ const NetrunnerHandler = (() => {
                 if (!(entity.act >= FIREWALL_ACT_COST)) break; // out of ACT: can't try it
                 entity.act -= FIREWALL_ACT_COST;
 
-                const roll = d10();
-                const passed = roll + entity.int > conn.dv;
-                events.push({ type: "firewall", ueid: entity.ueid, connection: conn.id, from: path[i - 1], to: path[i], roll, int: entity.int, dv: conn.dv, passed, act: entity.act });
+                const { roll, bonus, score } = ActionEffects.check(hookCtx, "backdoor"); // 1d10 + interface + bonus
+                const passed = score > conn.dv;
+                events.push({ type: "firewall", ueid: entity.ueid, connection: conn.id, from: path[i - 1], to: path[i], roll, int: entity.int, bonus, dv: conn.dv, passed, act: entity.act });
                 if (!passed) break;
                 team.firewalls_passed.push(conn.id);
             }

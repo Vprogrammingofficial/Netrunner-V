@@ -83,6 +83,49 @@
         </div>
     </div>
 
+    <!--Playerhost (the game master's screen, playerhost.js): the game UI (screen-gm is moved into #ph-game) over the join code and players, the
+        host panels on the right with the meta panel under them-->
+    <div id="screen-ph" class="screen">
+        <div class="ph-root">
+            <div class="ph-left">
+                <div class="ph-game" id="ph-game"></div>
+                <div class="ph-bottom">
+                    <div class="ph-panel ph-code-panel">
+                        <div class="hud-panel__header">JOIN CODE</div>
+                        <div class="ph-code" id="ph-code">-----</div>
+                        <div class="ph-code-buttons">
+                            <div class="sh-button" id="ph-copy">COPY</div>
+                            <div class="sh-button" id="ph-quit">QUIT</div>
+                        </div>
+                    </div>
+                    <div class="ph-panel ph-players-panel">
+                        <div class="hud-panel__header" id="ph-players-head">PLAYERS</div>
+                        <div class="ph-players" id="ph-players"></div>
+                        <div class="ph-msg" id="ph-msg"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="ph-right">
+                <div class="ph-tabs" id="ph-tabs">
+                    <div class="sh-button" data-tab="manip">MANIPULATE</div>
+                    <div class="sh-button" data-tab="queue">QUEUE</div>
+                    <div class="sh-button" data-tab="control">CONTROL</div>
+                    <div class="sh-button" data-tab="log">LOG</div>
+                </div>
+                <div class="ph-panel ph-sub" id="ph-sub"></div>
+                <div class="ph-panel ph-meta">
+                    <div class="ph-seg" id="ph-seg">
+                        <div class="sh-button" data-mode="follow">FOLLOW</div>
+                        <div class="sh-button" data-mode="selected">SELECTED</div>
+                        <div class="sh-button" data-mode="map">MAP</div>
+                    </div>
+                    <div class="ph-auto"><span>AUTO</span><div class="ph-switch on" id="ph-auto"><i></i></div></div>
+                    <div class="ph-turn" id="ph-turn"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!--Game (the actual netrun)-->
     <div id="screen-gm" class="screen">
         <canvas id="gm-canvas" class="gm-canvas"></canvas>
@@ -305,6 +348,43 @@
         </div>
     </div>
 
+    <!-- death / jacked out (playerui.js renderJack). Not a saved popup: it opens and closes with the game state -->
+    <div id="pu-gm-jack" class="popup">
+        <div class="sh-frame jo-frame">
+            <div class="opt-header" id="jo-title">JACKED OUT</div>
+            <div class="jo-who"><span id="jo-name"></span><span id="jo-hp"></span></div>
+            <div class="jo-virus" id="jo-virus"></div>
+            <div class="jo-panels">
+                <div class="jo-left">
+                    <div class="jo-box">
+                        <div class="jo-head">INVENTORY</div>
+                        <div class="jo-body" id="jo-inventory"></div>
+                    </div>
+                    <div class="jo-box">
+                        <div class="jo-head">STATUS</div>
+                        <div class="jo-body" id="jo-status"></div>
+                    </div>
+                </div>
+                <div class="jo-box jo-right">
+                    <div class="jo-head">INFO</div>
+                    <div class="jo-body" id="jo-info"></div>
+                </div>
+            </div>
+            <div class="jo-deck" id="jo-deck"></div>
+            <div class="jo-buttons" id="jo-buttons"></div>
+            <div class="sh-button" id="jo-quit">QUIT</div>
+        </div>
+    </div>
+
+    <!-- warning (warn.js): shown over everything, one OK button -->
+    <div id="pu-warn" class="popup">
+        <div class="sh-frame">
+            <div class="opt-header" id="warn-title">WARNING</div>
+            <div class="opt-section warn-body" id="warn-body"></div>
+            <div class="sh-button" id="warn-ok">OK</div>
+        </div>
+    </div>
+
     <div id="pu-gl-jack" class="popup">
         <div class="gl-stage">
             <div class="gl-slot" id="gl-slot-level" data-gl-wing="level"></div>
@@ -369,6 +449,7 @@
 
     <script src="scripts/core/storage.js"></script>
     <script src="scripts/core/screenmaster.js"></script>
+    <script src="scripts/core/warn.js"></script>
     <script src="scripts/core/saveload.js"></script>
     <script src="scripts/core/matrix.js"></script>
 
@@ -391,23 +472,32 @@
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="scripts/game/net_config.js"></script>
     <script src="scripts/game/net.js"></script>
+    <script src="scripts/game/netgame.js"></script>
     <script src="scripts/game/gameloader.js"></script>
     <script src="scripts/game/gametest.js"></script>
     <script src="scripts/game/world.js"></script>
     <script src="scripts/game/initializer.js"></script>
     <script src="scripts/game/gamecore.js"></script>
+    <script src="scripts/game/aihandler.js"></script>
     <script src="scripts/game/entityhandler.js"></script>
     <script src="scripts/game/netrunnerhandler.js"></script>
     <script src="scripts/game/combathandler.js"></script>
+    <script src="scripts/game/teamhandler.js"></script>
     <script src="scripts/game/statushandler.js"></script>
     <script src="scripts/game/hooks.js"></script>
     <script src="scripts/game/attackhandler.js"></script>
     <script src="scripts/game/actionhandler.js"></script>
+    <script src="scripts/game/actioneffects.js"></script>
+    <script src="scripts/game/slidehandler.js"></script>
+    <script src="scripts/game/ambushhandler.js"></script>
+    <script src="scripts/game/jackouthandler.js"></script>
     <script src="scripts/game/programhandler.js"></script>
+    <script src="scripts/game/summonhandler.js"></script>
     <script src="scripts/game/blackicehandler.js"></script>
     <script src="scripts/game/autohost.js"></script>
     <script src="scripts/game/playerui.js"></script>
     <script src="scripts/game/player.js"></script>
+    <script src="scripts/game/playerhost.js"></script>
     <script src="scripts/game/debug.js"></script>
     <script src="scripts/core/options.js"></script>
     <script src="scripts/core/soundengine.js"></script>

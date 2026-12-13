@@ -22,3 +22,21 @@
     justify-content: center;
     z-index: 20;
 }
+/* ─── warning popup (warn.js) ─────────────────────────────────────────────── */
+
+#pu-warn {
+    z-index: 30; /* above every other popup */
+}
+
+.warn-body {
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 8px 14px;
+    text-align: left;
+}
+
+.warn-line {
+    margin: 4px 0;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+}

@@ -2,7 +2,7 @@
 const sfx = n => { if (typeof SoundEngine !== "undefined") SoundEngine.play(n); }; // sound is optional
 
 //screens that never play page sounds (entering or leaving them is silent)
-const NO_PAGE_SFX = new Set(["screen-gm"]);
+const NO_PAGE_SFX = new Set(["screen-gm", "screen-ph"]);
 
 //one sound per screen change: page_close when landing on the main menu, page_open otherwise
 function pageSfx(prevEl, nextId) {
@@ -13,6 +13,7 @@ function pageSfx(prevEl, nextId) {
 const HASH_TO_SCREEN = {
     "netrunnermaker": "screen-ne",
     "game": "screen-gm",
+    "playerhost": "screen-ph",
     "leveleditor": "screen-le",
     "gameloader": "screen-gl",
     "mainmenu": "screen-mm",

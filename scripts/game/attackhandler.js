@@ -1,6 +1,8 @@
 // attackhandler.js - attacks. HOST SIDE ONLY. The hooks it runs are described in hooks.js.
 //
-//   AttackHandler.attack(world, attackerUeid, programId, targetUeid, upid?, targetUpid?) -> { ok, events[], reason? }
+//   AttackHandler.attack(world, attackerUeid, programId, targetUeid, upid?, targetUpid?, opts?) -> { ok, events[], reason? }
+//     opts.autohit: no roll, the attack hits (the hooks still run, onpreattack can still cancel it). Used by ambushes (ambushhandler.js).
+//     opts.remote: the two needn't be in combat together (an unsafe jackout's trace, jackouthandler.js), opts.trace marks the event.
 //     upid: which of the attacker's installed programs is being used (entity.programs). Not needed for zap or a black ice's own program.
 //     targetUpid: aim at one of the target netrunner's ACTIVE programs instead of the netrunner (needs "p" in the program's targets).
 //       The defence is then the owner's interface plus the program's own `def` if it has one, and hooks get ctx.targetProgram.
@@ -14,6 +16,7 @@
 //   3. the roll: 1d10 + attack bonus against 1d10 + defence bonus. The attacker needs a higher total, a tie is a miss.
 //        attack bonus   black ice: its atk stat.   netrunner: interface + the program's atk.
 //        defence bonus  black ice: its def stat.   netrunner: interface.
+//      (autohit: no roll, always a hit)
 //   4. onattackhit hooks run on a hit, onattackmiss hooks on a miss.
 //   Hook sources, in order: the attacking program, then everything active on the attacker, then everything active on the
 //   target (deck / hardware / black ice program / statuses, see Hooks.sourcesOf).
@@ -25,8 +28,10 @@
 //   atkBonus, defBonus     current bonuses (change them in onpreattack)
 //   cancelled              set true in onpreattack to stop the attack
 //   atkRoll, defRoll, hit  filled in once the roll is made
+//   autohit                true for an automatic hit (no rolls)
 //
-// events: { type: "attack", attacker, target, program, atkRoll, atkBonus, defRoll, defBonus, hit, floor, cancelled?, targetUpid?, targetProgram? }
+// events: { type: "attack", attacker, target, program, atkRoll, atkBonus, defRoll, defBonus, hit, floor, cancelled?, targetUpid?, targetProgram?, ambush? }
+//         an automatic hit has atkRoll and defRoll null and ambush: true
 //         plus whatever the hooks add (damage, status_add, ...)
 
 const AttackHandler = (() => {
@@ -59,7 +64,8 @@ const AttackHandler = (() => {
     const baseDefense = target =>
         target.type === "n" ? NetrunnerHandler.defenseBonus(target) : (iceDef(target) || {}).def || 0;
 
-    function attack(world, attackerId, programId, targetId, upid, targetUpid) {
+    function attack(world, attackerId, programId, targetId, upid, targetUpid, opts) {
+        const autohit = !!(opts && opts.autohit);
         const attacker = entityOf(world, attackerId);
         const target = entityOf(world, targetId);
         if (!attacker || !target || attacker.dead || target.dead) return reject("NO SUCH ENTITY");
@@ -84,9 +90,10 @@ const AttackHandler = (() => {
         }
         if (attacker.team === target.team) return reject("NOT AN ENEMY");
 
+        const remote = !!(opts && opts.remote);
         const combat = CombatHandler.combatOf(world, attacker.ueid);
-        if (!combat || !combat.members.includes(target.ueid)) return reject("NOT IN COMBAT TOGETHER");
-        const floor = combat.floor;
+        if (!remote && (!combat || !combat.members.includes(target.ueid))) return reject("NOT IN COMBAT TOGETHER");
+        const floor = remote ? (EntityHandler.floorOf(world, attacker.ueid) || { id: null }).id : combat.floor;
 
         if (attacker.type === "n") { // activating a program costs ACT
             const cost = NetrunnerHandler.programActCost(program);
@@ -102,7 +109,7 @@ const AttackHandler = (() => {
             self: attacker, source: program, used: program,
             atkBonus: baseAttack(attacker, program),
             defBonus: baseDefense(target) + ((targetProgram && targetProgram.def && targetProgram.def.def) || 0),
-            cancelled: false,
+            cancelled: false, autohit,
             atkRoll: null, defRoll: null, hit: null,
         });
         const sources = sourcesFor(attacker, target, program);
@@ -116,10 +123,20 @@ const AttackHandler = (() => {
             return { ok: true, events };
         }
 
-        ctx.atkRoll = d(10);
-        ctx.defRoll = d(10);
-        ctx.hit = ctx.atkRoll + ctx.atkBonus > ctx.defRoll + ctx.defBonus;
-        events.push({ ...base, atkRoll: ctx.atkRoll, atkBonus: ctx.atkBonus, defRoll: ctx.defRoll, defBonus: ctx.defBonus, hit: ctx.hit });
+        if (autohit) {
+            ctx.hit = true;
+            events.push({ ...base, atkRoll: null, atkBonus: ctx.atkBonus, defRoll: null, defBonus: ctx.defBonus, hit: true, ambush: true, trace: remote && !!opts.trace });
+        } else {
+            ctx.atkRoll = d(10);
+            ctx.defRoll = d(10);
+            ctx.hit = ctx.atkRoll + ctx.atkBonus > ctx.defRoll + ctx.defBonus;
+            if (attacker.fudge) { // the game master fudged this attack: it hits or misses whatever was rolled (damage is rolled as normal)
+                ctx.hit = attacker.fudge.mode === "success";
+                attacker.fudge.used = true;
+                if (attacker.type === "b") delete attacker.fudge; // (black ice don't go through GameCore.command, which is what ends a netrunner's)
+            }
+            events.push({ ...base, atkRoll: ctx.atkRoll, atkBonus: ctx.atkBonus, defRoll: ctx.defRoll, defBonus: ctx.defBonus, hit: ctx.hit });
+        }
 
         Hooks.run(ctx.hit ? "onattackhit" : "onattackmiss", ctx, sources);
         return { ok: true, events };

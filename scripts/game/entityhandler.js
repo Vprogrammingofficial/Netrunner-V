@@ -62,7 +62,11 @@ const EntityHandler = (() => {
         }
 
         // after moving: the floor it left may have lost its combat, the floor it stopped on may start or gain one
-        if (r.ok && r.moved) r.events.push(...CombatHandler.refresh(world, origin), ...CombatHandler.refresh(world, r.position));
+        if (r.ok && r.moved) {
+            r.events.push(...CombatHandler.refresh(world, origin), ...CombatHandler.refresh(world, r.position));
+            // a netrunner that has walked in on black ice may be ambushed (black ice moving, e.g. following a slide, never ambush)
+            if (e.type === "n" && typeof AmbushHandler !== "undefined") r.events.push(...AmbushHandler.run(world, e, r.position));
+        }
         return r;
     }
 

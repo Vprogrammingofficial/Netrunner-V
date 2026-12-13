@@ -243,6 +243,31 @@
     font-size: 1.1em;
 }
 
+/* ─── status tags: one small text box per status (playerui.js renderStatuses) ─ */
+
+#hud-status-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 3px;
+}
+
+.hud-status-tag {
+    border: 1px solid var(--main-col);
+    padding: 0 4px;
+    font-size: 0.85em;
+    line-height: 1.4;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.hud-status-tag:hover {
+    background: var(--main-col);
+    color: var(--bg-col);
+}
+
 /* ─── info-box hover targets (status entries, deck programs, actions) ────── */
 
 .hud-status-entry {
@@ -430,3 +455,313 @@
     width: 100%;
     display: block;
 }
+
+/* ─── death / jacked out popup (playerui.js renderJack) ───────────────────── */
+
+.jo-frame {
+    width: min(640px, 92vw);
+    max-height: 92vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+}
+
+.jo-who {
+    display: flex;
+    justify-content: space-between;
+    border: 2px solid var(--main-col);
+    padding: 6px 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.jo-virus {
+    text-align: center;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.jo-panels {
+    display: flex;
+    gap: 8px;
+    height: 230px;
+}
+
+.jo-left {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+}
+
+.jo-box {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 2px solid var(--main-col);
+    background: var(--bg-col);
+    overflow: hidden;
+}
+
+.jo-head {
+    padding: 4px;
+    text-align: center;
+    font-weight: bold;
+    font-size: 0.72em;
+    letter-spacing: 0.1em;
+    color: var(--bg-col);
+    background: var(--main-col);
+    text-shadow: none;
+    flex-shrink: 0;
+}
+
+.jo-body {
+    flex: 1;
+    min-height: 0;
+    padding: 6px;
+    overflow-y: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 3px;
+    font-size: 0.72em;
+    letter-spacing: 0.04em;
+}
+
+.jo-right .jo-body {
+    display: block;
+    font-size: 0.85em;
+}
+
+.jo-deck {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    min-height: 34px;
+    padding: 6px;
+    border: 2px solid var(--main-col);
+}
+
+.jo-prog {
+    border: 1px solid var(--main-col);
+    padding: 1px 6px;
+    font-size: 0.72em;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.jo-prog--active {
+    background: var(--main-col);
+    color: var(--bg-col);
+}
+
+.jo-prog--destroyed {
+    opacity: 0.35;
+    text-decoration: line-through;
+}
+
+.jo-buttons {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.jo-msg {
+    text-align: center;
+    letter-spacing: 0.08em;
+    line-height: 1.5;
+    opacity: 0.9;
+}
+
+/* ─── playerhost screen (playerhost.js) ───────────────────────────────────── */
+/* left 80%: the game UI (screen-gm moved into .ph-game) over the join code + players. Right 20%: tabs, the panel, the meta panel. */
+
+#screen-ph.active { display: block; }
+
+.ph-root {
+    display: grid;
+    grid-template-columns: 80% 20%;
+    width: 100%;
+    height: 100vh;
+}
+
+.ph-left {
+    display: grid;
+    grid-template-rows: 80% 20%;
+    min-width: 0;
+    min-height: 0;
+    border-right: 2px solid var(--main-col);
+}
+
+.ph-game {
+    position: relative;
+    overflow: hidden;
+    container-type: size; /* the game UI's thirds are of THIS box, not of the window */
+    border-bottom: 2px solid var(--main-col);
+}
+
+#screen-gm.ph-embedded {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    display: block !important;
+}
+
+.ph-embedded .hud { height: 33.333cqh; }
+.ph-embedded .gm-combat-screen { padding-bottom: 33.333cqh; }
+
+.ph-bottom {
+    display: grid;
+    grid-template-columns: 28% 1fr;
+    min-height: 0;
+}
+
+.ph-panel {
+    margin: 4px;
+    border: 2px solid var(--main-col);
+    background: var(--bg-col);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.ph-code {
+    text-align: center;
+    font-size: 1.6em;
+    letter-spacing: 0.3em;
+    padding: 6px 0;
+}
+
+.ph-code-buttons {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    padding: 4px;
+    margin-top: auto;
+}
+
+.ph-code-buttons .sh-button { margin: 0; padding: 2px 10px; font-size: 0.8em; }
+
+.ph-players {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ph-empty { text-align: center; opacity: 0.6; letter-spacing: 0.1em; padding: 8px 0; }
+.ph-msg { text-align: center; letter-spacing: 0.06em; font-size: 0.75em; min-height: 1.3em; }
+.ph-msg--bad { color: #ff3344; }
+
+.ph-right {
+    display: grid;
+    grid-template-rows: 20% 60% 20%;
+    min-width: 0;
+    min-height: 0;
+}
+
+.ph-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    min-height: 0;
+}
+
+.ph-tabs .sh-button, .ph-seg .sh-button {
+    margin: 0;
+    padding: 0 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62em;
+    letter-spacing: 0.04em;
+    min-width: 0;
+}
+
+.ph-on, .sh-button.ph-on, .sl-char-btn.ph-on {
+    background: var(--main-col);
+    color: var(--bg-col);
+}
+
+.ph-sub {
+    overflow-y: auto;
+    font-size: 0.72em;
+    letter-spacing: 0.04em;
+}
+
+.ph-meta {
+    padding: 6px;
+    gap: 6px;
+    justify-content: center;
+}
+
+.ph-seg { display: flex; gap: 3px; }
+.ph-seg .sh-button { flex: 1; padding: 3px 0; }
+
+.ph-auto { display: flex; justify-content: space-between; align-items: center; font-size: 0.8em; letter-spacing: 0.1em; }
+
+.ph-switch {
+    position: relative;
+    width: 34px;
+    height: 16px;
+    border: 2px solid var(--main-col);
+    cursor: pointer;
+}
+
+.ph-switch i {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 8px;
+    background: var(--main-col);
+    transition: left 0.15s;
+}
+
+.ph-switch.on i { left: 18px; }
+
+.ph-turn { font-size: 0.62em; letter-spacing: 0.05em; text-align: center; line-height: 1.4; min-height: 2.8em; }
+
+/* what is inside the sub panel */
+
+.ph-sec { padding: 4px 6px; border-bottom: 1px dashed rgba(0, 255, 65, 0.35); }
+.ph-sec > .ph-cap { opacity: 0.75; margin-bottom: 3px; letter-spacing: 0.1em; }
+.ph-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 2px 0; }
+.ph-row .sl-char-btn { margin: 0; padding: 1px 6px; font-size: 0.9em; }
+.ph-select { height: 24px; font-size: 0.9em; padding: 0 2px; flex: 1; min-width: 0; }
+
+.ph-chip {
+    border: 1px solid var(--main-col);
+    padding: 2px 6px;
+    margin: 3px 0;
+    cursor: grab;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ph-chip.cur { background: var(--main-col); color: var(--bg-col); }
+.ph-chip.sel { outline: 2px dashed var(--main-col); outline-offset: 1px; }
+.ph-chip.over { border-style: dashed; padding-top: 6px; }
+
+.ph-log { padding: 4px 6px; line-height: 1.4; }
+.ph-log div { padding: 1px 0; border-bottom: 1px solid rgba(0, 255, 65, 0.12); }

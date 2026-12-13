@@ -6,6 +6,8 @@
 // Hook names:
 //   onuse(ctx)           a program or an action has just been used (its ACT is paid). ctx.used = the program / action
 //   onpreattack(ctx)     before an attack rolls (attack and defence effects: change ctx.atkBonus / ctx.defBonus or cancel)
+//   onpreroll(ctx)       before a pathfind / eye dee / control / slide / backdoor roll (actioneffects.js, slidehandler.js, netrunnerhandler.js):
+//                        ctx.rollKind is "pathfind" | "eye_dee" (also destroy virus) | "control" | "slide" | "backdoor" (the roll to get past a firewall) | "virus" (plant virus), add to ctx.rollBonus. Runs for the action and everything active on the user.
 //   onattackhit(ctx)     the attack hit
 //   onattackmiss(ctx)    the attack missed                                  (these three: see attackhandler.js)
 //   onturnstart(ctx)     the start of the holder's turn (netrunners: after they get their ACT)
@@ -36,7 +38,10 @@
 //   removestatus(entity, suid)           takes a status off
 //   statuses(entity)                     -> [{ suid, source, data }] the statuses an entity has
 //   damageprogram(entity, upid, n)       takes hp off an active program; at 0 hp it is deactivated (not destroyed)
-//   destroyprogram(entity, upid)         the program is lost for good
+//   destroyprogram(entity, upid)         the program is lost for good (a summoner program takes its black ice with it)
+//   jackout(entity)                      an UNSAFE jackout (jackouthandler.js): traced back to spawn and hit by the enemy black ice on the way
+//   destroy(entity)                      a destruction event on an entity (not hp running out): a summoned black ice dies and its
+//                                        summoner program is destroyed, anything else goes to 0 hp (summonhandler.js)
 //   events             the event list being built; whatever happens is added to it
 //
 //   Hooks.sourcesOf(entity)                        -> [{ def, owner, status?, upid? }] everything active on that entity
@@ -124,6 +129,8 @@ const Hooks = (() => {
             statuses: entity => StatusHandler.list(entity).map(s => s.status),
             damageprogram: (entity, upid, amount) => ProgramHandler.damage(world, entity, upid, amount, events),
             destroyprogram: (entity, upid) => ProgramHandler.destroy(world, entity, upid, events),
+            destroy: entity => SummonHandler.destroy(world, entity, events),
+            jackout: entity => JackoutHandler.unsafe(world, entity, events),
         };
     }
 

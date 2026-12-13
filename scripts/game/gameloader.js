@@ -42,6 +42,15 @@ const GameLoader = (() => {
     const jackFb = (m, bad) => say("gl-jack-feedback", m, bad);
     const hostFb = (m, bad) => say("gl-host-feedback", m, bad);
     const errText = e => String((e && e.message) || e).toUpperCase();
+    // a refusal from the host can carry lines saying why (content packs that don't match...): the first one goes after the reason
+    const refusalText = e => errText(e) + (e && Array.isArray(e.detail) && e.detail.length ? ` - ${String(e.detail[0]).toUpperCase()}${e.detail.length > 1 ? ` (+${e.detail.length - 1} MORE)` : ""}` : "");
+
+    // joining: every pack both sides have enabled must match (id, name, version, dependencies, content). Checked by the host, see net.js verify.
+    function verifyJoiner(hello) {
+        if (typeof Content === "undefined" || typeof Content.compareManifests !== "function") return null;
+        const r = Content.compareManifests(Content.manifest(), hello.packs);
+        return r.ok ? null : { reason: "CONTENT MISMATCH", detail: r.problems.map(p => p.text) };
+    }
 
     // ---------- selection ----------
     function saveSel() { Store.set(SEL_PATH, sel); }
@@ -345,7 +354,8 @@ const GameLoader = (() => {
     // ---------- actions ----------
     function launch(payload) {
         Store.set(GAME_PATH, payload);
-        if ($("screen-gm")) { hideAll(); showScreen("screen-gm"); }
+        const screen = payload.mode === "host" ? "screen-ph" : "screen-gm"; // the host runs the game from its own screen (playerhost.js)
+        if ($(screen)) { hideAll(); showScreen(screen); }
         else jackFb("GAME SCREEN NOT BUILT YET (SELECTION SAVED)");
     }
 
@@ -361,9 +371,9 @@ const GameLoader = (() => {
         if (net.state !== "idle") { jackFb("NETWORK BUSY", true); return; }
 
         jackFb("CONNECTING...");
-        Promise.resolve(net.connect({ hostCode, char: sel.char })).then(
+        Promise.resolve(net.connect({ hostCode, char: sel.char, packs: typeof Content !== "undefined" ? Content.manifest() : [] })).then(
             () => launch({ mode: "connect", hostCode, char: sel.char }),
-            e => jackFb(errText(e), true)
+            e => jackFb(refusalText(e), true)
         );
     }
 
@@ -380,7 +390,7 @@ const GameLoader = (() => {
         if (!sel.level) { hostFb("LOAD A LEVEL FIRST", true); return; }
 
         hostFb("STARTING...");
-        net.host({ level: sel.level }).then(
+        net.host({ level: sel.level, verify: verifyJoiner }).then(
             code => { hostFb(`HOSTING - CODE: ${code}`); launch({ mode: "host", level: sel.level }); },
             e => hostFb(errText(e), true)
         );
@@ -409,6 +419,9 @@ const GameLoader = (() => {
                 const kick = el("div", "sl-char-btn sl-char-btn--delete", "KICK");
                 kick.addEventListener("click", () => net.kick(p.id));
                 card.appendChild(kick);
+                const ban = el("div", "sl-char-btn sl-char-btn--delete", "BAN"); // for the life of this hosted game, by device and ip (see net.js BANS)
+                ban.addEventListener("click", () => net.ban(p.id));
+                card.appendChild(ban);
             }
             box.appendChild(card);
         }
@@ -441,6 +454,11 @@ const GameLoader = (() => {
             net.on("players", renderLobby);
             net.on("status", renderLobby);
             net.on("join", e => hostFb(`${e.player.name} JOINED`));
+            net.on("blocked", e => hostFb(`${e.name} (BANNED) TRIED TO REJOIN`, true));
+            net.on("rejected", e => { // someone was turned away: tell the host properly, they would miss a line of feedback
+                hostFb(`${e.name} REFUSED: ${e.reason}`, true);
+                if (typeof Warn !== "undefined") Warn.show({ title: e.reason, lines: [`${e.name} was kicked from the lobby.`, ...e.detail] });
+            });
             net.on("leave", e => hostFb(`${e.player.name} LEFT (${e.reason})`));
             net.on("error", e => { hostFb(errText(e), true); jackFb(errText(e), true); });
             net.on("closed", e => { renderLobby(); hostFb(`NETWORK CLOSED: ${e.reason}`); jackFb(`DISCONNECTED: ${e.reason}`, true); });

@@ -1,5 +1,6 @@
 // programhandler.js - boosters and defenders: programs a netrunner switches on and off. HOST SIDE ONLY.
-// (Attackers are used through AttackHandler, summoners aren't written yet.)
+// (Attackers are used through AttackHandler. Summoners, the black ice programs on a deck, are activated and deactivated here too
+// but work differently, see summonhandler.js.)
 //
 //   ProgramHandler.activate(world, ueid, upid)      -> { ok, events[], reason? }
 //   ProgramHandler.deactivate(world, ueid, upid)    -> { ok, events[], reason? }   willing deactivation, boosters only
@@ -24,7 +25,7 @@
 
 const ProgramHandler = (() => {
     const reject = reason => ({ ok: false, events: [], reason });
-    const SWITCHABLE = ["booster", "defender"];
+    const SWITCHABLE = ["booster", "defender", "black_ice"]; // black_ice = a summoner
 
     const content = (coll, id) => (typeof Content !== "undefined" ? Content.get(coll, id) : undefined);
     const floorIdOf = (world, e) => {
@@ -63,9 +64,19 @@ const ProgramHandler = (() => {
         if (inst.active) return reject("ALREADY ACTIVE");
         if (inst.used) return reject("PROGRAM ALREADY USED");
 
+        const summoner = def.type === "black_ice";
+        if (summoner && (!SummonHandler.iceOf(world, inst) || !EntityHandler.floorOf(world, e.ueid))) return reject("CANNOT BE SUMMONED");
+
         const cost = NetrunnerHandler.programActCost(def);
         if (!(e.act >= cost)) return reject("NOT ENOUGH ACT");
         e.act -= cost;
+
+        if (summoner) { // the ice comes to this floor. The program is just `used` while the ice lives (never `active`).
+            inst.used = true;
+            const events = [{ type: "program_activate", ueid: e.ueid, upid: String(upid), source: inst.source, cost, floor: floorIdOf(world, e) }];
+            events.push(...SummonHandler.summon(world, e, upid, inst));
+            return { ok: true, events };
+        }
 
         inst.active = true;
         inst.used = true;
@@ -84,6 +95,11 @@ const ProgramHandler = (() => {
         if (!f) return reject("NO SUCH PROGRAM");
         const { e, inst, def } = f;
         if (def.type === "defender") return reject("DEFENDERS CAN'T BE DEACTIVATED");
+        if (def.type === "black_ice") { // dismissing a summoner kills its ice at once (free). It is reaped right after the command.
+            if (!inst.used || inst.destroyed) return reject("NOT ACTIVE");
+            SummonHandler.dismiss(world, inst);
+            return { ok: true, events: [{ type: "program_deactivate", ueid: e.ueid, upid: String(upid), source: inst.source, reason: "dismissed", floor: floorIdOf(world, e) }] };
+        }
         if (def.type !== "booster") return reject("CANNOT BE DEACTIVATED");
         if (!inst.active) return reject("NOT ACTIVE");
         const events = [];
@@ -104,6 +120,13 @@ const ProgramHandler = (() => {
     function destroy(world, entity, upid, events = []) {
         const inst = entity && entity.programs && entity.programs[upid];
         if (!inst || inst.destroyed) return false;
+        const def = content("programs", inst.source);
+        if (def && def.type === "black_ice") { // a summoner: its ice dies with it and the program is gone for good
+            inst.destroyed = true;
+            SummonHandler.dismiss(world, inst);
+            events.push({ type: "program_destroy", ueid: entity.ueid, upid: String(upid), source: inst.source, floor: floorIdOf(world, entity) });
+            return true;
+        }
         if (inst.active) switchOff(world, entity, upid, inst, events, "destroyed");
         inst.destroyed = true;
         inst.active = false;

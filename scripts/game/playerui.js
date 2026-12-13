@@ -18,7 +18,13 @@
 // then green. When your team isn't team 0, files, control nodes and cores are red.
 // While the player is in combat (view.combat) the map is hidden behind the combat screen, see the combat section:
 // hover / click an enemy for its box, ZAP attacks it (a command { type: 'attack', program: 'zap', target: ueid }).
-// Revealed actions (view.actions) are buttons in the ACTIONS panel (a command { type: 'action', action: id }). Hovering an
+// Death / jacked out: when your entity is dead or has jacked out (and not already asked to jack back in) the pu-gm-jack popup opens, see
+// renderJack: name and hp, your team's best virus score, the team's inventory, your statuses, an INFO box, a mini deck, and RESTART (solo,
+// dead) / a note (multiplayer, dead) / JACK IN (jacked out) and QUIT. JACK IN sends { type: 'jackin' }. Jack out is the last action
+// and says UNSAFE while you are in combat.
+// Revealed actions (view.actions) are buttons in the ACTIONS panel (a command { type: 'action', action: id }). A per-object
+// entry "id:uoid" (control <node>, copy <file>) shows the object's name after the action's and is sent as is.
+// Objects: a hidden file the team has found is blue, a file in the team's inventory and a control node the team controls are green. Hovering an
 // action button or ZAP shows its name and description in the INFO section.
 
 const PlayerUI = (() => {
@@ -26,7 +32,7 @@ const PlayerUI = (() => {
     const ZOOM_MIN = 0.1;
     const ZOOM_MAX = 5;
     const CLICK_SLOP = 4; // px a press may move and still count as a click
-    const COL = { main: "#00ff41", entrance: "#ff0066", fill: "#1a1a1a", bg: "#0a0a0a", green: "#00ff41", red: "#ff3344", blue: "#3a8cff" };
+    const COL = { main: "#00ff41", entrance: "#ff0066", fill: "#1a1a1a", bg: "#0a0a0a", green: "#00ff41", red: "#ff3344", blue: "#3a8cff", core: "#8b0000" };
     const $ = id => document.getElementById(id);
 
     let ueid = null;
@@ -65,6 +71,8 @@ const PlayerUI = (() => {
         $(labelId).textContent = `${cur}/${max}`;
     }
 
+    let pendingCombat = null; // combat the host reported that is waiting for the map animations to finish
+
     function init(pkg) {
         ueid = pkg.ueid;
         maxHp = pkg.char.hp;
@@ -75,9 +83,14 @@ const PlayerUI = (() => {
         yourTurn = !!turn;
         myTeam = view.team ? view.team.id : null;
         for (const e of view.entities) names.set(e.ueid, nameOf(e));
-        setCombat(view.combat); // in combat the moment the host says so, back to the map the moment it stops
-        if (events && events.length) { queueEvents(view, events); noteCombatEvents(events); }
         const me = view.entities.find(e => e.ueid === ueid);
+        if (events && events.length) { queueEvents(view, events); noteCombatEvents(events); queueCombatFx(events); }
+        // Back to the map the moment combat stops. While a slide is pending the map is shown too: the slide needs a normal
+        // travel command. Walking or sliding INTO combat waits until the map animations have played (the runner's bar and
+        // the ice chasing it), see draw().
+        const want = me && me.sliding ? null : view.combat;
+        if (!want || combat || !lanes.size) { pendingCombat = null; setCombat(want); }
+        else pendingCombat = want;
         if (me) {
             renderMeter("hud-hp-meter", "hud-hp-label", me.chp, maxHp);
             renderMeter("hud-act-meter", "hud-act-label", me.act || 0, me.actmax || 0);
@@ -86,6 +99,8 @@ const PlayerUI = (() => {
         }
         renderActions(view);
         renderPrograms();
+        renderStatuses(me);
+        renderJack(me, view);
     }
 
     // ---------- camera (same maths as le_camera.js) ----------
@@ -116,6 +131,7 @@ const PlayerUI = (() => {
     function wire() {
         if (wired) return;
         wired = true;
+        wireJack();
 
         // combat screen: hover an enemy to see its box, click to pin it, click empty space to let go
         const cc = $("gm-combat-canvas");
@@ -183,12 +199,16 @@ const PlayerUI = (() => {
     // hidden (the animation carries it). Speed comes from the ANIMATION SPEED option; "off" plays nothing.
     //   anim_traverse         a bar in the entity's colour flies down each connection on its path, one step longer each hop
     //   anim_firewall_bounce  a bar flies at a firewall it failed to clear, bounces off it and returns to the last floor
+    //   anim_wait             nothing drawn, just holds the entity's lane (the icon stays hidden) for a moment
+    //   A slide: black ice that follow the runner (slide event, then their move events) play a short anim_wait and then the
+    //   runner's own path as anim_traverse in their colour, a second bar chasing the first. The combat screen comes back after.
     //
     // Timings are the 1x values in seconds. The option makes them shorter: 2x = half the time (0.5), 5x = 0.2, 10x = 0.1.
     const HOP_TIME = 0.1;        // one connection
     const HOP_COOLDOWN = 0.002;  // pause between connections
     const BAR_LEN = 12;          // world units the bar grows by per hop
     const BAR_W = 7;             // world units thick
+    const FOLLOW_LAG = 0.12;     // seconds (1x) a pursuing ice trails the runner's bar by, +0.05 for each further ice
     const lanes = new Map();     // ueid -> [animation, ...], the first one is playing
 
     // option value -> time multiplier: 1x -> 1, 2x -> 0.5, 5x -> 0.2, 10x -> 0.1 (null = animations off)
@@ -231,6 +251,11 @@ const PlayerUI = (() => {
 
     // each animation: (params, k) -> { total seconds, draw(t seconds, floors) }
     const ANIMS = {
+        // params: { ueid, wait }   wait in seconds at 1x
+        anim_wait(p, k) {
+            return { total: p.wait * k, draw() {} };
+        },
+
         // params: { ueid, path: [floorId, ...], color }
         anim_traverse(p, k) {
             const hops = p.path.length - 1;
@@ -306,7 +331,17 @@ const PlayerUI = (() => {
             run = null;
         };
 
+        let chase = null; // after a slide: { path, ids: ice that follow, n }
         for (const ev of events) {
+            if (ev.type === "slide") { // the ice that beat the slide check chase the runner along the same path
+                chase = { path: run && run.ueid === ev.ueid ? run.path.slice() : [ev.from, ev.to], ids: new Set(ev.pursuers.filter(p => p.follows).map(p => p.ueid)), n: 0 };
+                continue;
+            }
+            if (ev.type === "move" && chase && chase.ids.has(ev.ueid)) {
+                playAnim("anim_wait", { ueid: ev.ueid, wait: FOLLOW_LAG + 0.05 * chase.n++ });
+                playAnim("anim_traverse", { ueid: ev.ueid, path: chase.path, color: colorOf(ev.ueid) });
+                continue;
+            }
             if (ev.type === "move") {
                 if (run && run.ueid === ev.ueid && run.path[run.path.length - 1] === ev.from) run.path.push(ev.to);
                 else { flush(); run = { ueid: ev.ueid, path: [ev.from, ev.to] }; }
@@ -348,13 +383,17 @@ const PlayerUI = (() => {
             if (inst.active) return "active";
             return canPay && !inst.used ? "available" : "unavailable";
         }
-        return "unavailable"; // summoners aren't written yet
+        if (def.type === "black_ice") { // a summoner: shows as active (like a used attacker) while its ice lives
+            if (inst.used) return "active";
+            return canPay ? "available" : "unavailable";
+        }
+        return "unavailable";
     }
 
     // what clicking the tab does: "attack", "activate", "deactivate" or null
     function programClick(def, state) {
         if (state === "available") return def.type === "attacker" ? "attack" : "activate";
-        if (state === "active" && def.type === "booster" && yourTurn) return "deactivate";
+        if (state === "active" && (def.type === "booster" || def.type === "black_ice") && yourTurn) return "deactivate"; // (a summoner: kills its ice)
         return null;
     }
 
@@ -446,8 +485,10 @@ const PlayerUI = (() => {
 
     const actionCost = def => (def.actcost === "all" ? 1 : typeof def.actcost === "number" ? def.actcost : 1);
 
+    const jackOpen = () => { const p = $("pu-gm-jack"); return !!p && p.style.display === "flex"; };
+
     function setInfo(info) {
-        const box = $("hud-info-content");
+        const box = $(jackOpen() ? "jo-info" : "hud-info-content"); // the death screen has its own INFO box
         if (!box) return;
         box.replaceChildren();
         if (!info) return;
@@ -471,6 +512,110 @@ const PlayerUI = (() => {
         setInfo(null);
     }
 
+    // ---------- death / jacked out ----------
+    let jackSig = "";
+    let jackShown = false;
+    let jackInSent = false; // JACK IN was pressed: the popup stays shut until the host has put us back
+
+    function jackTag(cls, text, info) {
+        const d = document.createElement("div");
+        d.className = cls;
+        d.textContent = String(text).toUpperCase();
+        if (info) bindInfo(d, () => info, "jo");
+        return d;
+    }
+
+    // the game master's copy of this UI only looks (and plays the entity it is following): no death / jack out screen over it
+    let spectator = false;
+    function setSpectator(on) { spectator = !!on; }
+
+    function renderJack(me, view) {
+        const pop = $("pu-gm-jack");
+        if (!pop || !me) return;
+        if (spectator) { if (jackShown) { pop.style.display = "none"; jackShown = false; jackSig = ""; } return; }
+        const out = me.jackedout;
+        if (!out || out.back) jackInSent = false;
+        const show = !!me.dead || (!!out && !out.back && !jackInSent);
+        if (!show) {
+            if (jackShown) { pop.style.display = "none"; jackShown = false; jackSig = ""; clearInfoFor("jo"); }
+            return;
+        }
+        if (!jackShown) { pop.style.display = "flex"; jackShown = true; if (typeof sfx === "function") sfx("popup_open"); }
+
+        const team = view.team || {};
+        const virus = Math.max(0, ...(team.viruses || []).map(v => v.roll));
+        const items = team.items || [];
+        const statuses = Object.entries(me.status || {}).map(([suid, inst]) => {
+            const def = typeof Content !== "undefined" ? Content.get("statuses", inst.source) : null;
+            return { suid, name: def ? def.name : inst.source, desc: def ? def.desc : "" };
+        });
+        const progs = Object.entries(me.programs || {}).map(([upid, inst]) => {
+            const def = typeof Content !== "undefined" ? Content.get("programs", inst.source) : null;
+            return { upid, name: def ? def.name : inst.source, desc: def ? def.desc : "", state: inst.destroyed ? "destroyed" : inst.active || inst.used ? "active" : "idle" };
+        });
+        const name = (me.char && me.char.name) || "NETRUNNER";
+        const sig = JSON.stringify([!!me.dead, !!view.solo, name, me.chp, virus, items.map(i => i.uoid), statuses.map(s => s.suid + s.name), progs.map(p => p.upid + p.state)]);
+        if (sig === jackSig) return; // nothing changed: keep the hover
+        jackSig = sig;
+        clearInfoFor("jo");
+
+        $("jo-title").textContent = me.dead ? "DEATH" : "JACKED OUT";
+        $("jo-name").textContent = String(name).toUpperCase();
+        $("jo-hp").textContent = `${Math.max(0, me.chp)}/${maxHp}`;
+        $("jo-virus").textContent = `HIGHEST VIRUS SCORE: ${virus}`;
+
+        const fill = (id, nodes) => { const box = $(id); box.replaceChildren(...nodes); };
+        fill("jo-inventory", items.map(i => jackTag("hud-status-tag", i.name, { name: i.name, desc: `a ${i.type} your team has copied to its deck` })));
+        fill("jo-status", statuses.map(s => jackTag("hud-status-tag", s.name, { name: s.name, desc: s.desc })));
+        fill("jo-deck", progs.map(p => jackTag(`jo-prog jo-prog--${p.state}`, p.name, { name: p.name, desc: p.desc + (p.state === "destroyed" ? " (DESTROYED)" : "") })));
+
+        const buttons = [];
+        if (me.dead && view.solo) {
+            const b = jackTag("sh-button", "restart");
+            b.addEventListener("click", () => Player.restart()); // the same solo game from scratch
+            buttons.push(b);
+        } else if (me.dead) {
+            buttons.push(jackTag("jo-msg", "our condolences, please make a new character or get out your backup"));
+        } else {
+            const b = jackTag("sh-button", "jack in");
+            b.addEventListener("click", () => { jackInSent = true; sendCmd({ type: "jackin" }); pop.style.display = "none"; jackShown = false; jackSig = ""; clearInfoFor("jo"); });
+            buttons.push(b);
+        }
+        fill("jo-buttons", buttons);
+    }
+
+    function wireJack() {
+        const q = $("jo-quit");
+        if (q) q.addEventListener("click", () => Player.quit());
+    }
+
+    // ---------- status panel ----------
+    // Every status on the player's entity (entity.status = { suid: { source, data } }) is a small box with its name in the STATUS
+    // column. Two instances of the same status (stacked boosters) are two boxes. Hovering one shows its name and description in INFO.
+    let statusSig = ""; // like actionsSig: only rebuild when something changed, or the hover would drop
+
+    function renderStatuses(me) {
+        const box = $("hud-status-list");
+        if (!box || typeof Content === "undefined") return;
+        const rows = Object.entries((me && me.status) || {}).map(([suid, inst]) => {
+            const def = Content.get("statuses", inst.source);
+            return { suid, name: def ? def.name : inst.source, desc: def ? def.desc : "" };
+        });
+        const sig = rows.map(r => r.suid + ":" + r.name).join("|");
+        if (sig === statusSig) return;
+        statusSig = sig;
+
+        box.replaceChildren();
+        clearInfoFor("status"); // the box under the mouse may be gone
+        for (const r of rows) {
+            const tag = document.createElement("div");
+            tag.className = "hud-status-tag";
+            tag.textContent = String(r.name);
+            bindInfo(tag, () => ({ name: r.name, desc: r.desc }), "status");
+            box.appendChild(tag);
+        }
+    }
+
     function renderActions(view) {
         const box = $("hud-actions-body");
         if (!box) return;
@@ -488,20 +633,28 @@ const PlayerUI = (() => {
         }
         loaderCanvas = null;
 
-        const defs = (view.actions || []).map(id => (typeof Content !== "undefined" ? Content.get("actions", id) : null)).filter(Boolean);
+        const entries = (view.actions || []).map(raw => {
+            const [id, uo] = String(raw).split(":");
+            const def = typeof Content !== "undefined" ? Content.get("actions", id) : null;
+            const obj = uo !== undefined ? (view.objects || []).find(o => o.uoid === Number(uo)) : null;
+            if (!def || (uo !== undefined && !obj)) return null;
+            return { key: String(raw), def, label: obj ? `${def.name} ${obj.name || ""}`.trim() : def.id === "act_jackout" && view.combat ? "unsafe jack out" : def.name };
+        }).filter(Boolean).sort((a, b) => (a.key === "act_jackout") - (b.key === "act_jackout")); // jack out is always the last button
+        const me = view.entities.find(e => e.ueid === ueid);
+        if (me && me.sliding && yourTurn) entries.unshift({ key: "__sliding", note: true, label: "SLIDING: PICK A FLOOR", def: { name: "slide", desc: "click a floor to travel there. Firewalls and other combats still apply." } });
         const affordable = def => yourTurn && myAct >= actionCost(def);
-        const sig = defs.map(d => d.id + (affordable(d) ? "+" : "-")).join(",");
+        const sig = entries.map(x => x.key + "|" + x.label + (affordable(x.def) ? "+" : "-")).join(",");
         if (sig === actionsSig) return;
         actionsSig = sig;
 
         box.replaceChildren();
         clearInfoFor("actions"); // the button under the mouse may be gone
-        for (const def of defs) {
+        for (const { key, def, label, note } of entries) {
             const btn = document.createElement("div");
-            btn.className = "sh-button hud-action-btn" + (affordable(def) ? "" : " gl-disabled");
-            btn.textContent = String(def.name).toUpperCase();
-            btn.addEventListener("click", () => { if (affordable(def)) sendCmd({ type: "action", action: def.id }); });
-            bindInfo(btn, () => def, "actions");
+            btn.className = "sh-button hud-action-btn" + (!note && affordable(def) ? "" : " gl-disabled");
+            btn.textContent = String(label).toUpperCase();
+            btn.addEventListener("click", () => { if (!note && affordable(def)) sendCmd({ type: "action", action: key }); });
+            bindInfo(btn, () => ({ name: label, desc: def.desc }), "actions");
             box.appendChild(btn);
         }
     }
@@ -537,6 +690,8 @@ const PlayerUI = (() => {
         if (!combat) {
             cbHover = cbPinned = cbLast = cbShown = cbShownType = null;
             cbLayout = [];
+            cbSteps.length = 0;
+            cbStep = null;
             const box = $("gm-combat-box");
             if (box) box.style.display = "none";
         }
@@ -585,6 +740,51 @@ const PlayerUI = (() => {
     }
 
     // attack results for the player to read: "YOU > ZAP > TEST HOUND: HIT (7+4 vs 3+2) -4 HP"
+    // ---------- combat animations ----------
+    // Every attack event (not a cancelled one) becomes a step, and steps play one after another while the combat screen shows:
+    //   hit:   the attacker lunges toward the centre of the screen and shakes vertically, the target shakes left and right,
+    //          and if the target is YOU the whole canvas shakes left and right
+    //   miss:  the attacker shakes horizontally, the target dodges: a small hop up and away from the centre
+    // (your own icon isn't drawn in the combat screen, so only the enemies' and allies' side of your attacks is seen).
+    // Speed follows the ANIMATION SPEED option, "off" plays nothing.
+    const CB_FX_TIME = 0.45; // seconds at 1x per attack
+    const cbSteps = [];      // waiting: { dur, fx: [{ ueid, kind }], shake }
+    let cbStep = null;       // playing: the same plus t0
+
+    function queueCombatFx(events) {
+        const k = animScale();
+        if (k === null) return;
+        for (const ev of events) {
+            if (ev.type !== "attack" || ev.cancelled) continue;
+            const fx = ev.hit ? [{ ueid: ev.attacker, kind: "strike" }, { ueid: ev.target, kind: "hurt" }]
+                              : [{ ueid: ev.attacker, kind: "whiff" }, { ueid: ev.target, kind: "dodge" }];
+            cbSteps.push({ dur: CB_FX_TIME * k, fx, shake: !!ev.hit && ev.target === ueid });
+        }
+        while (cbSteps.length > 12) cbSteps.shift(); // never fall far behind
+    }
+
+    const wobble = (p, amp, cycles) => amp * (1 - p) * Math.sin(2 * Math.PI * cycles * p); // a shake that dies away
+    const hop = p => Math.sin(Math.PI * p);                                                // out and back
+
+    // -> { sx: canvas shake, off: Map ueid -> { dx, dy } } for this frame
+    function combatFx(now, toward) {
+        while (!cbStep && cbSteps.length) cbStep = { ...cbSteps.shift(), t0: now };
+        while (cbStep && now - cbStep.t0 >= cbStep.dur * 1000) cbStep = cbSteps.length ? { ...cbSteps.shift(), t0: now } : null;
+        const out = { sx: 0, off: new Map() };
+        if (!cbStep) return out;
+        const p = (now - cbStep.t0) / (cbStep.dur * 1000);
+        if (cbStep.shake) out.sx = wobble(p, 10, 5);
+        for (const { ueid: id, kind } of cbStep.fx) {
+            const o = out.off.get(id) || { dx: 0, dy: 0 };
+            if (kind === "hurt") o.dx += wobble(p, 9, 4);
+            else if (kind === "whiff") o.dx += wobble(p, 7, 3);
+            else if (kind === "dodge") o.dy -= toward * 14 * hop(p);                           // up, away from the centre
+            else if (kind === "strike") o.dy += toward * 16 * hop(p) + wobble(p, 4, 5);        // down, toward the centre, shaking
+            out.off.set(id, o);
+        }
+        return out;
+    }
+
     function noteCombatEvents(events) {
         const who = id => (id === ueid ? "YOU" : names.get(id) || "ENEMY").toUpperCase();
         const until = performance.now() + COMBAT_MSG_MS;
@@ -592,11 +792,13 @@ const PlayerUI = (() => {
         for (const ev of events) {
             if (ev.type === "attack") {
                 const prog = typeof Content !== "undefined" ? Content.get("programs", ev.program) : null;
-                const detail = ev.cancelled ? "CANCELLED" : `${ev.hit ? "HIT" : "MISS"} (${ev.atkRoll}+${ev.atkBonus} vs ${ev.defRoll}+${ev.defBonus})`;
+                const detail = ev.cancelled ? "CANCELLED" : ev.trace ? "TRACED! AUTOMATIC HIT" : ev.ambush ? "AMBUSH! AUTOMATIC HIT" : `${ev.hit ? "HIT" : "MISS"} (${ev.atkRoll}+${ev.atkBonus} vs ${ev.defRoll}+${ev.defBonus})`;
                 const tp = ev.targetProgram && typeof Content !== "undefined" ? Content.get("programs", ev.targetProgram) : null;
                 const aimed = ev.targetProgram ? ` [${(tp ? tp.name : ev.targetProgram).toUpperCase()}]` : ""; // one of its programs was targeted
                 last = { text: `${who(ev.attacker)} > ${(prog ? prog.name : ev.program).toUpperCase()} > ${who(ev.target)}${aimed}: ${detail}`, until };
                 cbMsgs.push(last);
+            } else if (ev.type === "ambush" && ev.ueid === ueid && !ev.ice.some(p => p.hits)) {
+                cbMsgs.push({ text: `YOU DODGE THE AMBUSH (${ev.score} vs ${Math.max(...ev.ice.map(p => p.score))})`, until });
             } else if ((ev.type === "damage" || ev.type === "program_damage") && last) {
                 last.text += ` -${ev.amount} HP`;
             } else if (ev.type === "death") {
@@ -615,6 +817,12 @@ const PlayerUI = (() => {
         const g = cv.getContext("2d");
         g.clearRect(0, 0, w, h);
 
+        // which way is the centre of the screen: the enemies sit in the upper part, so normally down (+1)
+        const toward = cv.getBoundingClientRect().top + h / 2 < window.innerHeight / 2 ? 1 : -1;
+        const fx = combatFx(now, toward);
+        g.save();
+        g.translate(fx.sx, 0); // the screen shake
+
         const list = combat.members.filter(id => id !== ueid).map(id => entities.get(id)).filter(Boolean);
         cbLayout = [];
         if (list.length) {
@@ -623,7 +831,8 @@ const PlayerUI = (() => {
             const x0 = (w - (list.length * size + (list.length - 1) * gap)) / 2 + size / 2;
             list.forEach((e, i) => {
                 const x = x0 + i * (size + gap);
-                LEAssets.draw(g, iconKey(e), x, h / 2, size, entityColor(e));
+                const o = fx.off.get(e.ueid) || { dx: 0, dy: 0 };
+                LEAssets.draw(g, iconKey(e), x + o.dx, h / 2 + o.dy, size, entityColor(e));
                 if (e.team !== myTeam) cbLayout.push({ ueid: e.ueid, x, y: h / 2, size }); // only enemies can be picked
             });
         }
@@ -648,20 +857,42 @@ const PlayerUI = (() => {
         g.textBaseline = "bottom";
         g.fillStyle = COL.main;
         cbMsgs.forEach((m, i) => g.fillText(m.text, 20, h - 14 - (cbMsgs.length - 1 - i) * 20));
+        g.restore();
     }
 
     // ---------- drawing (same look as le_render.js) ----------
-    function entityColor(e) {
-        return e.ueid === ueid ? COL.blue : e.team === myTeam ? COL.green : COL.red;
+    // "#rrggbb" at 60% brightness
+    function dim(hex) {
+        const m = /^#([0-9a-f]{6})$/i.exec(hex || "");
+        if (!m) return hex;
+        const n = parseInt(m[1], 16);
+        return "#" + [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => Math.round(v * 0.6).toString(16).padStart(2, "0")).join("");
     }
 
-    // files, control nodes and cores are the network's: red to anyone who isn't on team 0
-    const objectColor = () => (myTeam !== null && myTeam !== 0 ? COL.red : undefined);
+    // an entity with unseen: true is not on a floor with a netrunner of the team: where it is drawn is where it was LAST SEEN, so it is darkened
+    function entityColor(e) {
+        const c = e.ueid === ueid ? COL.blue : e.team === myTeam ? COL.green : COL.red;
+        return e.unseen ? dim(c) : c;
+    }
+
+    // files, control nodes and cores are the network's: red to anyone who isn't on team 0.
+    // Mine: a file in the team's inventory or a control node it controls is green, a hidden file it found is blue.
+    // Viruses (marks.viruses = cores the player's team has infected) are only ever in the view of the team that planted them.
+    let marks = { found: new Set(), controlled: new Set(), inventory: new Set(), viruses: new Set() };
+    function objectColor(o) {
+        if (o && o.type === "virus") return COL.green;
+        if (o && o.type === "core") return COL.core; // dark red, whoever is looking
+        if (o && o.type === "file" && marks.inventory.has(o.uoid)) return COL.green;
+        if (o && o.type === "file" && o.dv > 0 && marks.found.has(o.uoid)) return COL.blue;
+        if (o && o.type === "control" && marks.controlled.has(o.uoid)) return COL.green;
+        return myTeam !== null && myTeam !== 0 ? COL.red : undefined;
+    }
 
     function iconKey(e) {
         if (e.type === "n") return "netrunner";
         if (e.type === "b") return "ice_" + e.ref;
         if (e.type === "core") return "core";
+        if (e.type === "virus") return "virus";
         return e.type === "control" ? "control" : "file";
     }
 
@@ -705,17 +936,18 @@ const PlayerUI = (() => {
         ctx.fill();
 
         const objs = f.objects.map(id => objects.get(id)).filter(Boolean);
-        if (objs.some(o => o.type === "core")) LEAssets.draw(ctx, "core", p.x, p.y, 60 * z, objectColor());
+        if (objs.some(o => o.type === "core")) LEAssets.draw(ctx, "core", p.x, p.y, 60 * z, COL.core); // centre, under everything else
 
         const items = [
             ...f.entities.map(id => entities.get(id)).filter(Boolean),
             ...objs.filter(o => o.type !== "core"),
+            ...objs.filter(o => o.type === "core" && marks.viruses.has(o.uoid)).map(o => ({ type: "virus", uoid: o.uoid })), // our virus on this floor's core
         ];
         items.forEach((e, i) => {
             if (e.ueid !== undefined && lanes.has(e.ueid)) return; // being animated: the animation carries it
             const a = (i / items.length) * Math.PI * 2;
             LEAssets.draw(ctx, iconKey(e), p.x + Math.cos(a) * r * 0.6, p.y + Math.sin(a) * r * 0.6, 25 * z,
-                e.ueid !== undefined ? entityColor(e) : objectColor());
+                e.ueid !== undefined ? entityColor(e) : objectColor(e));
         });
     }
 
@@ -735,10 +967,13 @@ const PlayerUI = (() => {
 
         const passed = new Set((data.team && data.team.firewalls_passed) || []);
         myTeam = data.team ? data.team.id : null;
+        const tm = data.team || {};
+        marks = { found: new Set(tm.files_found || []), controlled: new Set(tm.nodes_controlled || []), inventory: new Set(tm.inventory || []), viruses: new Set((tm.viruses || []).map(v => v.core)) };
 
         for (const c of data.connections) drawConnection(c, floors, passed);
         for (const f of data.floors) drawFloor(f, entities, objects);
         drawAnims(now, floors);
+        if (pendingCombat && !lanes.size) { const c = pendingCombat; pendingCombat = null; setCombat(c); }
         if (combat) drawCombat(entities, now);
     }
 
@@ -769,6 +1004,7 @@ const PlayerUI = (() => {
         sendCmd = () => false;
         yourTurn = false;
         lanes.clear();
+        pendingCombat = null;
         setCombat(null);
         actionsSig = "";
         loaderCanvas = null;
@@ -777,6 +1013,12 @@ const PlayerUI = (() => {
         if ($("hud-deck-programs")) $("hud-deck-programs").replaceChildren();
         if ($("hud-actions-body")) $("hud-actions-body").replaceChildren();
         setInfo(null);
+        if ($("pu-gm-jack")) $("pu-gm-jack").style.display = "none";
+        jackShown = false;
+        jackSig = "";
+        jackInSent = false;
+        statusSig = "";
+        if ($("hud-status-list")) $("hud-status-list").replaceChildren();
         press = null;
         ueid = null;
         maxHp = 0;
@@ -786,5 +1028,5 @@ const PlayerUI = (() => {
         $("hud-act-label").textContent = "--/--";
     }
 
-    return { init, update, start, reset };
+    return { init, update, start, reset, setSpectator };
 })();

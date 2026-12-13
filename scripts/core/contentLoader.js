@@ -21,6 +21,11 @@
 //   Content.list()                 -> pack summaries for a UI
 //   Content.setEnabled(id, bool)   Content.isEnabled(id)
 //   Content.onChange(fn)           -> fires when enabled state changes
+//   Content.manifest()             -> [{ id, name, version, dependencies, fingerprint }] of the ENABLED packs, sorted by id
+//   Content.fingerprint(packId)    -> a short hash of everything in a pack (item data AND the source text of its functions)
+//   Content.compareManifests(host, other) -> { ok, problems: [{ type, pack, text }] }  used when joining a network game: the two sides
+//                                     must have exactly the same enabled packs (id, name, version, dependencies) with the same content.
+//                                     types: missing (host has it, other doesn't) | extra | name | version | dependencies | content | invalid
 
 const Content = (() => {
     const COLLECTIONS = {
@@ -260,6 +265,73 @@ const Content = (() => {
         return Store.onChange(ENABLED_PATH, fn);
     }
 
+    // ---- network match ----
+    // A canonical text of any value: object keys sorted, functions as their source text (line endings made equal).
+    function canon(v) {
+        if (v === null) return "null";
+        switch (typeof v) {
+            case "function": return "fn:" + Function.prototype.toString.call(v).replace(/\r\n/g, "\n");
+            case "string": return JSON.stringify(v);
+            case "undefined": return "undef";
+            case "object":
+                if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+                return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+            default: return String(v);
+        }
+    }
+
+    // cyrb53: a fast 53-bit string hash. It is there to catch two packs that say "1.0" and aren't the same, not to stop an attacker.
+    function hash53(str) {
+        let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+        for (let i = 0; i < str.length; i++) {
+            const ch = str.charCodeAt(i);
+            h1 = Math.imul(h1 ^ ch, 2654435761);
+            h2 = Math.imul(h2 ^ ch, 1597334677);
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+        return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+    }
+
+    function fingerprint(id) {
+        const p = packs.get(id);
+        return p ? hash53(canon({ core: p.core, items: p.items })) : null;
+    }
+
+    function manifest() {
+        return [...packs.values()].filter(p => isEnabled(p.id)).map(p => ({
+            id: p.id,
+            name: p.name,
+            version: p.version,
+            dependencies: [...p.dependencies].sort(),
+            fingerprint: fingerprint(p.id),
+        })).sort((a, b) => (a.id < b.id ? -1 : 1));
+    }
+
+    const wellFormed = m => Array.isArray(m) && m.every(e => e && typeof e.id === "string" && typeof e.name === "string"
+        && typeof e.version === "string" && Array.isArray(e.dependencies) && typeof e.fingerprint === "string");
+
+    function compareManifests(host, other) {
+        if (!wellFormed(host)) return { ok: false, problems: [{ type: "invalid", pack: null, text: "the host's content list is not valid" }] };
+        if (!wellFormed(other)) return { ok: false, problems: [{ type: "invalid", pack: null, text: "your content list was missing or not valid" }] };
+
+        const problems = [];
+        const add = (type, pack, text) => problems.push({ type, pack, text });
+        const theirs = new Map(other.map(e => [e.id, e]));
+        const hosts = new Set(host.map(e => e.id));
+
+        for (const h of host) {
+            const o = theirs.get(h.id);
+            if (!o) { add("missing", h.id, `"${h.name}" v${h.version} is not installed or not enabled`); continue; }
+            if (o.name !== h.name) add("name", h.id, `pack "${h.id}" is called "${h.name}" on the host and "${o.name}" here`);
+            if (o.version !== h.version) { add("version", h.id, `"${h.name}" is v${h.version} on the host and v${o.version} here`); continue; }
+            if ([...o.dependencies].sort().join(",") !== [...h.dependencies].sort().join(",")) add("dependencies", h.id, `"${h.name}" needs ${h.dependencies.join(", ") || "nothing"} on the host and ${o.dependencies.join(", ") || "nothing"} here`);
+            if (o.fingerprint !== h.fingerprint) add("content", h.id, `"${h.name}" v${h.version} has different content (an edited or damaged copy)`);
+        }
+        for (const o of other) if (!hosts.has(o.id)) add("extra", o.id, `"${o.name}" v${o.version} is enabled here but not on the host`);
+        return { ok: problems.length === 0, problems };
+    }
+
     // ---- graphics: fills #content-list (inside #pu-content) using existing classes only ----
     function el(tag, cls, text) {
         const e = document.createElement(tag);
@@ -310,5 +382,5 @@ const Content = (() => {
     // any change to enabled flags invalidates the cache, then redraws
     Store.onChange(ENABLED_PATH, () => { activeCache = null; scheduleRender(); });
 
-    return { register, getActive, get, list, isEnabled, setEnabled, missingDeps, onChange, warnings, PROGRAM_TYPES };
+    return { register, getActive, get, list, isEnabled, setEnabled, missingDeps, onChange, manifest, fingerprint, compareManifests, warnings, PROGRAM_TYPES };
 })();

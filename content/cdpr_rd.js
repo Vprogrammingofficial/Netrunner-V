@@ -15,6 +15,7 @@ Content.register({
         { id: "lock",      name: "Lock",         svg: `` }, // connection DV marker
         { id: "file",      name: "File",         svg: `` },
         { id: "control",   name: "Control Node", svg: `` },
+        { id: "virus",     name: "Virus",        svg: `` }, // shown on a core the viewer's team has infected (empty = green box for now)
         { id: "netrunner", name: "Netrunner",    svg: `` },
         { id: "core",      name: "Core",         svg: `` },
         // loading symbol: six frames looped at 12 fps in the actions panel when it isn't the player's turn
@@ -64,6 +65,7 @@ Content.register({
 
     programs: [{
             id: "zap",
+            aipriority: 1, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             type: "attacker",
             name: "zap",
             desc: "basic attack",
@@ -76,8 +78,44 @@ Content.register({
                 onattackhit(ctx) { ctx.damage(ctx.target, ctx.roll(6)); }, // 1d6 damage
             },
         },
+        // base boosters. Each adds its status to the user while active; the status adds +2 to one kind of check through
+        // onpreroll (hooks.js). Two copies active = two status instances = +4 (they stack).
+        {
+            id: "bs_speedy_gonzales",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
+            type: "booster",
+            name: "speedy gonzales",
+            desc: "increases slide checks by +2",
+            cost: 20,
+            sl: 1,
+            hp: 7,
+            status: "st_speedy_gonzales",
+        },
+        {
+            id: "bs_see_ya",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
+            type: "booster",
+            name: "see ya",
+            desc: "increases pathfinder checks by +2",
+            cost: 20,
+            sl: 1,
+            hp: 7,
+            status: "st_see_ya",
+        },
+        {
+            id: "bs_worm",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
+            type: "booster",
+            name: "worm",
+            desc: "increases backdoor checks by +2",
+            cost: 20,
+            sl: 1,
+            hp: 7,
+            status: "st_worm",
+        },
         {
             id: "bs_test_boost",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             type: "booster",
             name: "Test Booster",
             desc: "1 slot booster.",
@@ -88,6 +126,7 @@ Content.register({
         },
         {
             id: "df_test_shield",
+            aipriority: 5, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             type: "defender",
             name: "Test Shield",
             desc: "1 slot defender.",
@@ -98,6 +137,7 @@ Content.register({
         },
         {
             id: "at_test_spike",
+            aipriority: 3, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             type: "attacker",
             name: "Test Spike",
             desc: "1 slot attacker.",
@@ -111,6 +151,7 @@ Content.register({
         },
         {
             id: "at_test_heavy",
+            aipriority: 4, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             type: "attacker",
             name: "Test Heavy",
             desc: "2 slot attacker. Good for testing the Compression Chip.",
@@ -124,6 +165,7 @@ Content.register({
         },
         {
             id: "bi_test_hound",
+            aipriority: 5, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             type: "black_ice",
             name: "Test Hound",
             desc: "2 slot black ice.",
@@ -186,42 +228,103 @@ Content.register({
         desc: "Placeholder effect.",
     }],
 
+    // statuses: held by entities (see statushandler.js). Their hooks are in `game`.
+    // rollKind: "slide" (slidehandler.js) | "pathfind" (actioneffects.js) | "backdoor" = the roll that gets past a firewall / locked connection (netrunnerhandler.js)
+    statuses: [{
+            id: "st_speedy_gonzales",
+            name: "speedy gonzales",
+            desc: "booster status: +2 to slide checks while the booster is active",
+            game: {
+                onpreroll(ctx) { if (ctx.rollKind === "slide") ctx.rollBonus += 2; },
+            },
+        },
+        {
+            id: "st_see_ya",
+            name: "see ya",
+            desc: "booster status: +2 to pathfinder checks while the booster is active",
+            game: {
+                onpreroll(ctx) { if (ctx.rollKind === "pathfind") ctx.rollBonus += 2; },
+            },
+        },
+        {
+            id: "st_worm",
+            name: "worm",
+            desc: "booster status: +2 to backdoor checks while the booster is active",
+            game: {
+                onpreroll(ctx) { if (ctx.rollKind === "backdoor") ctx.rollBonus += 2; },
+            },
+        },
+    ],
+
     // actions: abilities a netrunner can use when reveal() says so (see actionhandler.js). global = every netrunner has it.
-    // The effect names are hardcoded in ActionHandler.effects (not written yet for eye dee, control, pathfind and slide).
+    // The effect names are hardcoded: actioneffects.js (eye dee, control, pathfind, copy, plant / destroy virus) and slidehandler.js (slide).
+    // `each(ctx, object)` makes an action per-object: it shows up once for every object it returns true for (control <node>, copy <file>).
     actions: [{
             id: "act_eye_dee",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             name: "eye dee",
-            desc: "looks for hidden files",
+            desc: "finds hidden files on the same floor",
             global: true,
-            reveal(ctx) { return ctx.objects.some(o => o.type === "file" && o.dv > 0); }, // in a floor with a file with a dv
-            effect: "eye_dee_check",
+            reveal(ctx) { return ctx.objects.some(o => ctx.hidden(o)); }, // on a floor with a file the team hasn't found yet
+            effect: "eye_dee_check", // 1d10 + interface + bonus: finds every hidden file here with dv < the roll
         },
         {
             id: "act_control",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             name: "control",
-            desc: "attempts to control control nodes",
+            desc: "activates control node",
             global: true,
-            reveal(ctx) { return ctx.objects.some(o => o.type === "control"); }, // in a floor with a control node
-            effect: "control_check",
+            each(ctx, o) { return o.type === "control" && !ctx.controlled(o); }, // one "control <node>" per node here the team doesn't control yet
+            effect: "control_check", // 1d10 + interface + bonus: the team controls the node if its dv < the roll
         },
         {
             id: "act_pathfind",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             name: "pathfind",
-            desc: "reveals a section of the map",
+            desc: "reveals a portion of the net to you",
             global: true,
             reveal(ctx) { return !ctx.inCombat; }, // not in combat
-            effect: "pathfind",
+            effect: "pathfind", // 1d10 + interface + bonus: reveals floors that many connections away, stopped by firewalls it can't beat
+        },
+        {
+            id: "act_copy",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
+            name: "copy",
+            desc: "copies file to teams deck",
+            global: true,
+            each(ctx, o) { return o.type === "file" && !ctx.hidden(o) && !ctx.inInventory(o); }, // one "copy <file>" per visible file here not in the inventory
+            effect: "copy_file", // adds the file to the team's inventory
+        },
+        {
+            id: "act_plant_virus",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
+            name: "plant virus",
+            desc: "infects a net core with a virus",
+            global: true,
+            each(ctx, o) { return o.type === "core" && ctx.self.team !== 0; }, // one per core on the floor, not for the net's owners
+            effect: "plant_virus", // 1d10 + interface + virus bonus, stored under the team; a better roll later replaces it
+        },
+        {
+            id: "act_destroy_virus",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
+            name: "destroy virus",
+            desc: "destroys viral infections in your core",
+            global: true,
+            reveal(ctx) { return ctx.self.team === 0 && ctx.virusHere; }, // net owners, on a floor with an infected core
+            effect: "destroy_virus", // 1d10 + interface + eye dee bonus: destroys every virus here with a lower roll
         },
         {
             id: "act_slide",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             name: "slide",
             desc: "attempts escape from combat",
             global: true,
-            reveal(ctx) { return ctx.inCombat; }, // in combat
-            effect: "slide",
+            reveal(ctx) { return ctx.inCombat && !ctx.self.sliding; }, // in combat, and not already sliding
+            effect: "slide", // then a normal travel command; once out, 1d10 + interface + bonus vs each hostile ice's 1d10 + per (slidehandler.js)
         },
         {
             id: "act_meat",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             name: "meat action",
             desc: "skips turn to act outside of net", // narrative
             global: true,
@@ -233,6 +336,7 @@ Content.register({
         },
         {
             id: "act_skip",
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (aihandler.js)
             name: "skip turn",
             desc: "skips rest of turn",
             global: true,
@@ -241,6 +345,15 @@ Content.register({
             game: {
                 onuse(ctx) { ctx.self.act = 0; },
             },
+        },
+        {
+            id: "act_jackout", // keep it the LAST action: it is listed below all the others
+            aipriority: 0, // NPC netrunner AI: higher = used first, 0 = never (the attackers jack out by themselves when they are done, aihandler.js)
+            name: "jack out",
+            desc: "leaves the net and ends your turn. In combat it is an unsafe jackout: you are traced back to your spawn and every enemy black ice on the way hits you",
+            global: true,
+            actcost: 0,
+            effect: "jackout", // jackouthandler.js
         },
     ],
 });

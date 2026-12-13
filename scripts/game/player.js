@@ -3,7 +3,9 @@
 // Controls will turn input into commands and call send(); nothing is wired to input yet.
 //
 // link = { connect(char), send(cmd), onMessage(fn), close() }
-// Player.localLink(puid) is the solo link (in-process AutoHost). A network link will wrap GLNet instead.
+// Player.localLink(puid) is the solo link (in-process AutoHost). NetGame.clientLink() is the network one (a joined GLNet connection).
+// Modes (what the game loader stored in session.game): "solo" starts the in-process host, "connect" plays on a host already joined.
+// ("host" has its own screen, playerhost.js.) If the connection closes the player is told why and is back at the game loader.
 
 const Player = (() => {
     const GAME_PATH = "session.game";
@@ -50,22 +52,65 @@ const Player = (() => {
         link.connect(char);
     }
 
+    let unwatch = null;
+
     function leave() {
         stop();
         AutoHost.stop();
+        if (unwatch) { unwatch(); unwatch = null; }
+        const net = window.GLNet;
+        if (net && net.role === "client" && net.state !== "idle") net.leave(); // leaving the game leaves the host
         Store.delete(GAME_PATH);
         showScreen("screen-gl");
     }
 
-    // entering #screen-gm: read what the loader stored and start a solo game
+    // a joined game: when the connection is lost (kicked, banned, the host closed it...) say why and go back
+    function watch(net) {
+        if (unwatch) unwatch();
+        const onClosed = e => {
+            unwatch = null;
+            net.off("closed", onClosed);
+            stop();
+            Store.delete(GAME_PATH);
+            if (typeof Warn !== "undefined") Warn.show({ title: "DISCONNECTED", lines: [String((e && e.reason) || "CONNECTION LOST")] });
+            showScreen("screen-gl");
+        };
+        net.on("closed", onClosed);
+        unwatch = () => net.off("closed", onClosed);
+    }
+
+    // the death / jack out screen: RESTART starts the same solo game again from scratch, QUIT goes back to the main menu
+    function restart() { enter(); }
+
+    function quit() {
+        stop();
+        AutoHost.stop();
+        if (unwatch) { unwatch(); unwatch = null; }
+        const net = window.GLNet;
+        if (net && net.role === "client" && net.state !== "idle") net.leave();
+        Store.delete(GAME_PATH);
+        showScreen("screen-mm");
+    }
+
+    // entering #screen-gm: read what the loader stored and start a solo game, or play on the host we have joined
     function enter() {
         const game = Store.get(GAME_PATH);
-        if (!game || game.mode !== "solo" || !game.level || !game.char) { stop(); showScreen("screen-gl"); return; }
-        AutoHost.start({ level: game.level, solo: true });
-        start(localLink(SOLO_ID), game.char);
+        if (game && game.mode === "solo" && game.level && game.char) {
+            AutoHost.start({ level: game.level, solo: true });
+            start(localLink(SOLO_ID), game.char);
+            return;
+        }
+        const net = window.GLNet;
+        if (game && game.mode === "connect" && game.char && net && net.role === "client" && net.state === "connected") {
+            watch(net);
+            start(NetGame.clientLink(), game.char);
+            return;
+        }
+        stop();
+        showScreen("screen-gl"); // nothing to play (a reload loses the connection)
     }
 
     registerScreen("screen-gm", { enter });
 
-    return { start, stop, leave, send, localLink, worldData: () => worldData, inCombat: () => !!(worldData && worldData.combat) };
+    return { start, stop, leave, restart, quit, send, localLink, worldData: () => worldData, inCombat: () => !!(worldData && worldData.combat) };
 })();
