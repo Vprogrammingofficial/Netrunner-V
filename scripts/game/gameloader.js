@@ -48,8 +48,11 @@ const GameLoader = (() => {
     // joining: every pack both sides have enabled must match (id, name, version, dependencies, content). Checked by the host, see net.js verify.
     function verifyJoiner(hello) {
         if (typeof Content === "undefined" || typeof Content.compareManifests !== "function") return null;
-        const r = Content.compareManifests(Content.manifest(), hello.packs);
-        return r.ok ? null : { reason: "CONTENT MISMATCH", detail: r.problems.map(p => p.text) };
+        const mine = Content.manifest();
+        const r = Content.compareManifests(mine, hello.packs);
+        if (r.ok) return null;
+        console.warn("[content] a joiner was refused.", r.problems.map(p => p.text), "\nhost:", mine, "\njoiner:", hello.packs); // the two lists side by side
+        return { reason: "CONTENT MISMATCH", detail: r.problems.map(p => p.text) };
     }
 
     // ---------- selection ----------
@@ -373,7 +376,13 @@ const GameLoader = (() => {
         jackFb("CONNECTING...");
         Promise.resolve(net.connect({ hostCode, char: sel.char, packs: typeof Content !== "undefined" ? Content.manifest() : [] })).then(
             () => launch({ mode: "connect", hostCode, char: sel.char }),
-            e => jackFb(refusalText(e), true)
+            e => {
+                jackFb(refusalText(e), true);
+                if (e && Array.isArray(e.detail) && e.detail.length) { // all of it, not just the first line
+                    console.warn("[content] the host refused us:", e.detail, "\nours:", Content.manifest());
+                    if (typeof Warn !== "undefined") Warn.show({ title: errText(e), lines: e.detail });
+                }
+            }
         );
     }
 

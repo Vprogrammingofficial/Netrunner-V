@@ -435,9 +435,19 @@ const PlayerHost = (() => {
         const game = Store.get(GAME_PATH);
         const net = window.GLNet;
         if (!game || game.mode !== "host" || !game.level || !net || net.role !== "host" || net.state !== "hosting") {
-            showScreen("screen-gl"); // nothing is being hosted (a reload, or the network was stopped)
+            // nothing is being hosted (a reload, or the network was stopped): back to the loader, and say so instead of just vanishing
+            const why = !game ? "NO GAME IS STORED" : game.mode !== "host" ? `THE STORED GAME IS "${game.mode}"` : !game.level ? "NO LEVEL" : !net ? "NETWORK MODULE MISSING" : `THE NETWORK IS ${net.role}/${net.state}`;
+            if (typeof Warn !== "undefined" && game) Warn.show({ title: "NOT HOSTING", lines: [why] });
+            showScreen("screen-gl");
             return;
         }
+        try { start_(game, net); } catch (err) {
+            console.error("[playerhost] could not start", err);
+            if (typeof Warn !== "undefined") Warn.show({ title: "HOST SCREEN FAILED", lines: [String((err && err.message) || err)] });
+        }
+    }
+
+    function start_(game, net) {
         wire();
         unbind();
         logLines.length = 0;

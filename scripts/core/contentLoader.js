@@ -146,10 +146,14 @@ const Content = (() => {
             return false;
         }
 
+        let fp = null;
+        try { fp = hash53(canon(pack)); } catch (e) { warn(`pack "${pack.id}": could not be fingerprinted (${e && e.message}), it will not match anywhere`); }
+
         const norm = {
             id: pack.id,
             name: pack.name,
             version: pack.version,
+            fingerprint: fp,
             core: pack.core === true,
             dependencies: [...(pack.dependencies || [])],
             items: {},
@@ -293,9 +297,11 @@ const Content = (() => {
         return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
     }
 
+    // Taken ONCE, in register(), from the pack exactly as its file handed it over. Hashing the live items when asked would be wrong:
+    // a running game (the host's) can change nested objects inside an item, and then the same files would hash differently.
     function fingerprint(id) {
         const p = packs.get(id);
-        return p ? hash53(canon({ core: p.core, items: p.items })) : null;
+        return p ? p.fingerprint : null;
     }
 
     function manifest() {
@@ -308,12 +314,24 @@ const Content = (() => {
         })).sort((a, b) => (a.id < b.id ? -1 : 1));
     }
 
-    const wellFormed = m => Array.isArray(m) && m.every(e => e && typeof e.id === "string" && typeof e.name === "string"
-        && typeof e.version === "string" && Array.isArray(e.dependencies) && typeof e.fingerprint === "string");
+    // what is wrong with a content list, in words (null if nothing)
+    function listFault(m) {
+        if (!Array.isArray(m)) return "it is not a list";
+        for (let i = 0; i < m.length; i++) {
+            const e = m[i];
+            if (!e || typeof e !== "object") return `entry ${i + 1} is not an object`;
+            for (const k of ["id", "name", "version", "fingerprint"]) if (typeof e[k] !== "string") return `entry ${i + 1} ("${e.id}") has no ${k}`;
+            if (!Array.isArray(e.dependencies)) return `entry ${i + 1} ("${e.id}") has no dependency list`;
+        }
+        return null;
+    }
+
+    const short = fp => String(fp).slice(0, 8);
 
     function compareManifests(host, other) {
-        if (!wellFormed(host)) return { ok: false, problems: [{ type: "invalid", pack: null, text: "the host's content list is not valid" }] };
-        if (!wellFormed(other)) return { ok: false, problems: [{ type: "invalid", pack: null, text: "your content list was missing or not valid" }] };
+        const hostFault = listFault(host), otherFault = listFault(other);
+        if (hostFault) return { ok: false, problems: [{ type: "invalid", pack: null, text: `the host's content list is not valid: ${hostFault}` }] };
+        if (otherFault) return { ok: false, problems: [{ type: "invalid", pack: null, text: `your content list was ${other === undefined || other === null ? "not sent" : "not valid: " + otherFault}` }] };
 
         const problems = [];
         const add = (type, pack, text) => problems.push({ type, pack, text });
@@ -326,7 +344,7 @@ const Content = (() => {
             if (o.name !== h.name) add("name", h.id, `pack "${h.id}" is called "${h.name}" on the host and "${o.name}" here`);
             if (o.version !== h.version) { add("version", h.id, `"${h.name}" is v${h.version} on the host and v${o.version} here`); continue; }
             if ([...o.dependencies].sort().join(",") !== [...h.dependencies].sort().join(",")) add("dependencies", h.id, `"${h.name}" needs ${h.dependencies.join(", ") || "nothing"} on the host and ${o.dependencies.join(", ") || "nothing"} here`);
-            if (o.fingerprint !== h.fingerprint) add("content", h.id, `"${h.name}" v${h.version} has different content (an edited or damaged copy)`);
+            if (o.fingerprint !== h.fingerprint) add("content", h.id, `"${h.name}" v${h.version} has different content (host ${short(h.fingerprint)}, yours ${short(o.fingerprint)}): an edited or damaged copy`);
         }
         for (const o of other) if (!hosts.has(o.id)) add("extra", o.id, `"${o.name}" v${o.version} is enabled here but not on the host`);
         return { ok: problems.length === 0, problems };
