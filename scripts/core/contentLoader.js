@@ -146,14 +146,16 @@ const Content = (() => {
             return false;
         }
 
-        let fp = null;
-        try { fp = hash53(canon(pack)); } catch (e) { warn(`pack "${pack.id}": could not be fingerprinted (${e && e.message}), it will not match anywhere`); }
+        let pr = { data: null, code: null, items: {} };
+        try { pr = prints(pack); } catch (e) { warn(`pack "${pack.id}": could not be fingerprinted (${e && e.message}), it will not match anywhere`); }
 
         const norm = {
             id: pack.id,
             name: pack.name,
             version: pack.version,
-            fingerprint: fp,
+            fingerprint: pr.data,
+            codeprint: pr.code,
+            itemprints: pr.items,
             core: pack.core === true,
             dependencies: [...(pack.dependencies || [])],
             items: {},
@@ -270,11 +272,21 @@ const Content = (() => {
     }
 
     // ---- network match ----
-    // A canonical text of any value: object keys sorted, functions as their source text (line endings made equal).
+    // What a joiner and a host compare. Only the DATA of a pack decides (names, descriptions, costs, stats, icons...): that is what a
+    // player's screen is built from. The game itself runs on the host, so the SOURCE TEXT of a pack's functions can't make a joiner
+    // play differently; it is hashed apart and a difference there is only a warning. Everything is taken once, in register(), from
+    // the pack exactly as its file handed it over (a running game can change nested objects inside an item afterwards).
+    //   fingerprint  hash of the data (a function counts as "there is a function here")
+    //   code         hash of the functions' source text (whitespace made equal)
+    //   items        "<category>:<id>" -> 8 characters of data hash + 8 of code hash, to say WHICH item differs
+    //   algo         bumped whenever this method changes: two pages with different loaders can't be compared (stale cache?)
+    const ALGO = 2;
+
+    // a canonical text of a value: keys sorted. Functions are "fn" (data view) or left out (code view uses canonCode)
     function canon(v) {
         if (v === null) return "null";
         switch (typeof v) {
-            case "function": return "fn:" + Function.prototype.toString.call(v).replace(/\r\n/g, "\n");
+            case "function": return "fn";
             case "string": return JSON.stringify(v);
             case "undefined": return "undef";
             case "object":
@@ -282,6 +294,17 @@ const Content = (() => {
                 return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
             default: return String(v);
         }
+    }
+
+    // only the functions: their source with every run of whitespace made one space ("" if there is none anywhere inside)
+    function canonCode(v) {
+        if (typeof v === "function") return Function.prototype.toString.call(v).replace(/\s+/g, " ").trim();
+        if (!v || typeof v !== "object") return "";
+        const parts = Array.isArray(v)
+            ? v.map((x, i) => [i, canonCode(x)])
+            : Object.keys(v).sort().map(k => [k, canonCode(v[k])]);
+        const kept = parts.filter(([, s]) => s).map(([k, s]) => `${k}=${s}`);
+        return kept.length ? "{" + kept.join(",") + "}" : "";
     }
 
     // cyrb53: a fast 53-bit string hash. It is there to catch two packs that say "1.0" and aren't the same, not to stop an attacker.
@@ -297,8 +320,17 @@ const Content = (() => {
         return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
     }
 
-    // Taken ONCE, in register(), from the pack exactly as its file handed it over. Hashing the live items when asked would be wrong:
-    // a running game (the host's) can change nested objects inside an item, and then the same files would hash differently.
+    function prints(pack) {
+        const items = {};
+        for (const [cat, list] of Object.entries(pack)) {
+            if (!Array.isArray(list)) continue;
+            for (const it of list) {
+                if (it && typeof it === "object" && typeof it.id === "string") items[`${cat}:${it.id}`] = hash53(canon(it)).slice(0, 8) + hash53(canonCode(it)).slice(0, 8);
+            }
+        }
+        return { data: hash53(canon(pack)), code: hash53(canonCode(pack)), items };
+    }
+
     function fingerprint(id) {
         const p = packs.get(id);
         return p ? p.fingerprint : null;
@@ -310,7 +342,10 @@ const Content = (() => {
             name: p.name,
             version: p.version,
             dependencies: [...p.dependencies].sort(),
-            fingerprint: fingerprint(p.id),
+            fingerprint: p.fingerprint,
+            code: p.codeprint,
+            items: p.itemprints,
+            algo: ALGO,
         })).sort((a, b) => (a.id < b.id ? -1 : 1));
     }
 
@@ -328,13 +363,34 @@ const Content = (() => {
 
     const short = fp => String(fp).slice(0, 8);
 
+    // which items differ between two packs: lines like  programs "zap": data differs  (at most 6)
+    function itemDiff(hi, oi) {
+        if (!hi || !oi || typeof hi !== "object" || typeof oi !== "object") return [];
+        const out = [];
+        for (const key of new Set([...Object.keys(hi), ...Object.keys(oi)])) {
+            const [cat, ...rest] = key.split(":");
+            const label = `${cat} "${rest.join(":")}"`;
+            if (!(key in oi)) out.push(`${label} is only on the host`);
+            else if (!(key in hi)) out.push(`${label} is only here`);
+            else if (String(hi[key]).slice(0, 8) !== String(oi[key]).slice(0, 8)) out.push(`${label}: data differs`);
+        }
+        return out.length > 6 ? [...out.slice(0, 6), `and ${out.length - 6} more`] : out;
+    }
+
+    // -> { ok, problems: [{ type, pack, text }], warnings: [text] }
+    // problems stop a join. warnings don't: the data is the same and only the source text of some function differs.
     function compareManifests(host, other) {
         const hostFault = listFault(host), otherFault = listFault(other);
-        if (hostFault) return { ok: false, problems: [{ type: "invalid", pack: null, text: `the host's content list is not valid: ${hostFault}` }] };
-        if (otherFault) return { ok: false, problems: [{ type: "invalid", pack: null, text: `your content list was ${other === undefined || other === null ? "not sent" : "not valid: " + otherFault}` }] };
+        if (hostFault) return { ok: false, warnings: [], problems: [{ type: "invalid", pack: null, text: `the host's content list is not valid: ${hostFault}` }] };
+        if (otherFault) return { ok: false, warnings: [], problems: [{ type: "invalid", pack: null, text: `your content list was ${other === undefined || other === null ? "not sent" : "not valid: " + otherFault}` }] };
 
-        const problems = [];
+        const problems = [], warnings = [];
         const add = (type, pack, text) => problems.push({ type, pack, text });
+        const algoOf = list => list.map(e => e.algo | 0).sort()[0] | 0; // (all entries of one list come from one loader)
+        if (host.length && other.length && algoOf(host) !== algoOf(other)) {
+            return { ok: false, warnings, problems: [{ type: "loader", pack: null, text: `the host and you run different versions of the content loader (${algoOf(host)} and ${algoOf(other)}): update the files and refresh both pages (Ctrl+F5 / clear the cache)` }] };
+        }
+
         const theirs = new Map(other.map(e => [e.id, e]));
         const hosts = new Set(host.map(e => e.id));
 
@@ -344,10 +400,15 @@ const Content = (() => {
             if (o.name !== h.name) add("name", h.id, `pack "${h.id}" is called "${h.name}" on the host and "${o.name}" here`);
             if (o.version !== h.version) { add("version", h.id, `"${h.name}" is v${h.version} on the host and v${o.version} here`); continue; }
             if ([...o.dependencies].sort().join(",") !== [...h.dependencies].sort().join(",")) add("dependencies", h.id, `"${h.name}" needs ${h.dependencies.join(", ") || "nothing"} on the host and ${o.dependencies.join(", ") || "nothing"} here`);
-            if (o.fingerprint !== h.fingerprint) add("content", h.id, `"${h.name}" v${h.version} has different content (host ${short(h.fingerprint)}, yours ${short(o.fingerprint)}): an edited or damaged copy`);
+            if (o.fingerprint !== h.fingerprint) {
+                const which = itemDiff(h.items, o.items);
+                add("content", h.id, `"${h.name}" v${h.version} has different content (host ${short(h.fingerprint)}, yours ${short(o.fingerprint)})${which.length ? ": " + which.join("; ") : ""}`);
+            } else if (h.code && o.code && o.code !== h.code) {
+                warnings.push(`"${h.name}" v${h.version}: the code of some of its functions differs (host ${short(h.code)}, yours ${short(o.code)}). The data is the same, so this is allowed`);
+            }
         }
         for (const o of other) if (!hosts.has(o.id)) add("extra", o.id, `"${o.name}" v${o.version} is enabled here but not on the host`);
-        return { ok: problems.length === 0, problems };
+        return { ok: problems.length === 0, problems, warnings };
     }
 
     // ---- graphics: fills #content-list (inside #pu-content) using existing classes only ----

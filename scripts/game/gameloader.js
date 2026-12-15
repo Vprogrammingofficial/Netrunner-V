@@ -50,6 +50,10 @@ const GameLoader = (() => {
         if (typeof Content === "undefined" || typeof Content.compareManifests !== "function") return null;
         const mine = Content.manifest();
         const r = Content.compareManifests(mine, hello.packs);
+        if (r.warnings.length) { // the data matches, some function's source text doesn't: not a reason to turn anyone away
+            console.warn("[content] a joiner's code differs (allowed):", r.warnings);
+            window.dispatchEvent(new CustomEvent("content-warning", { detail: r.warnings }));
+        }
         if (r.ok) return null;
         console.warn("[content] a joiner was refused.", r.problems.map(p => p.text), "\nhost:", mine, "\njoiner:", hello.packs); // the two lists side by side
         return { reason: "CONTENT MISMATCH", detail: r.problems.map(p => p.text) };

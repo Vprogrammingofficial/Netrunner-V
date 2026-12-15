@@ -467,6 +467,9 @@ const PlayerHost = (() => {
             if (typeof Warn !== "undefined") Warn.show({ title: e.reason, lines: [`${e.name} was kicked.`, ...e.detail] });
         });
         bind(net, "closed", e => { say(`NETWORK CLOSED: ${e.reason}`, true); leave(); });
+        const onContentWarning = e => say(`CONTENT: ${(e.detail || [])[0] || "code differs"}`, true); // a joiner got in with the same data but other code
+        window.addEventListener("content-warning", onContentWarning);
+        bound.push(() => window.removeEventListener("content-warning", onContentWarning));
         say("");
         renderPlayers(true);
         renderSub(true);
